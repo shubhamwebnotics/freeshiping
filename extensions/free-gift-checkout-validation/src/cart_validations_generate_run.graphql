@@ -1,0 +1,50 @@
+query CartValidationsGenerateRunInput {
+  buyerJourney {
+    step
+  }
+
+  shop {
+    giftConfig: metafield(
+      namespace: "$app:free-shipping-gift"
+      key: "configuration"
+    ) {
+      jsonValue
+    }
+  }
+
+  cart {
+    lines {
+      quantity
+
+      gift: attribute(key: "_free_shipping_gift") {
+        value
+      }
+
+      sellingPlanAllocation {
+        sellingPlan {
+          id
+        }
+      }
+
+      merchandise {
+        __typename
+
+        ... on ProductVariant {
+          id
+        }
+      }
+
+      cost {
+        subtotalAmount {
+          amount
+          currencyCode
+        }
+
+        totalAmount {
+          amount
+          currencyCode
+        }
+      }
+    }
+  }
+}

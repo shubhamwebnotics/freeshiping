@@ -1,0 +1,1139 @@
+import {
+  Form,
+  useActionData,
+  useLoaderData,
+  useNavigation,
+  useRouteError,
+} from "react-router";
+import { boundary } from "@shopify/shopify-app-react-router/server";
+import { authenticate } from "../shopify.server";
+import { useEffect, useRef, useState } from "react";
+
+const displayLocations = [
+  ["cart-page", "Cart page"],
+  ["cart-drawer", "Cart drawer"],
+  ["header-top", "Header top"],
+  ["footer-bottom", "Footer bottom"],
+  ["left-top", "Fixed: left-top"],
+  ["left-bottom", "Fixed: left-bottom"],
+  ["right-top", "Fixed: right-top"],
+  ["right-bottom", "Fixed: right-bottom"],
+];
+
+const tabs = [
+  ["general", "General"],
+  ["design", "Content & Design"],
+  ["gift", "Free Gift"],
+  ["display", "Display"],
+];
+
+const defaults = {
+  enabled: true,
+  minimum: "100",
+  belowMessage: "Add {amount} more to get free shipping!",
+  successMessage: "You got free shipping!",
+  iconUrl: "",
+  background: "#ffffff",
+  textColor: "#172554",
+  barColor: "#16a34a",
+  displayLocation: "cart-page",
+  drawerSelector: "cart-drawer",
+  layoutWidth: "container",
+  giftEnabled: false,
+  giftMinimum: "500",
+  giftVariantGid: "",
+  giftVariantId: "",
+  giftProductTitle: "",
+  celebrationEnabled: true,
+};
+
+const fieldTabs = {
+  minimum: "general",
+  belowMessage: "design",
+  successMessage: "design",
+  iconUrl: "design",
+  background: "design",
+  textColor: "design",
+  barColor: "design",
+  displayLocation: "display",
+  drawerSelector: "display",
+  layoutWidth: "display",
+  giftMinimum: "gift",
+  giftVariantGid: "gift",
+};
+
+function invalid(field, error) {
+  return { field, error, tab: fieldTabs[field] };
+}
+
+function validate(settings) {
+  if (!["container", "full-width"].includes(settings.layoutWidth)) {
+    return invalid("layoutWidth", "Choose a valid layout width.");
+  }
+  const validAmount = (value) =>
+    /^\d{1,7}(\.\d{1,2})?$/.test(String(value)) &&
+    Number(value) > 0;
+
+  if (!validAmount(settings.minimum)) {
+    return invalid(
+      "minimum",
+      "Enter a positive minimum with up to two decimal places.",
+    );
+  }
+
+  if (
+    !settings.belowMessage.trim().includes("{amount}") ||
+    settings.belowMessage.length > 250
+  ) {
+    return invalid(
+      "belowMessage",
+      "Include {amount}; keep the message within 250 characters.",
+    );
+  }
+
+  if (
+    !settings.successMessage.trim() ||
+    settings.successMessage.length > 250
+  ) {
+    return invalid(
+      "successMessage",
+      "Enter a success message within 250 characters.",
+    );
+  }
+
+  if (settings.iconUrl.trim()) {
+    try {
+      if (new URL(settings.iconUrl.trim()).protocol !== "https:") {
+        throw new Error();
+      }
+    } catch {
+      return invalid("iconUrl", "Use a valid HTTPS image or GIF URL.");
+    }
+  }
+
+  for (const key of ["background", "textColor", "barColor"]) {
+    if (!/^#[0-9a-f]{6}$/i.test(settings[key])) {
+      return invalid(key, "Choose a valid color.");
+    }
+  }
+
+  if (
+    !displayLocations.some(
+      ([value]) => value === settings.displayLocation,
+    )
+  ) {
+    return invalid("displayLocation", "Choose a valid display location.");
+  }
+
+  if (
+    settings.drawerSelector.length > 200 ||
+    (settings.displayLocation === "cart-drawer" &&
+      !settings.drawerSelector.trim())
+  ) {
+    return invalid(
+      "drawerSelector",
+      "Enter a drawer selector within 200 characters.",
+    );
+  }
+
+  if (settings.giftEnabled) {
+    if (
+      !validAmount(settings.giftMinimum) ||
+      Number(settings.giftMinimum) <= Number(settings.minimum)
+    ) {
+      return invalid(
+        "giftMinimum",
+        "Gift minimum must be greater than the shipping minimum.",
+      );
+    }
+
+    if (
+      !/^gid:\/\/shopify\/ProductVariant\/\d+$/.test(
+        settings.giftVariantGid,
+      )
+    ) {
+      return invalid("giftVariantGid", "Choose a gift product variant.");
+    }
+  }
+
+  return null;
+}
+
+async function callAdmin(admin, query, variables = {}) {
+  const response = await admin.graphql(query, { variables });
+  const result = await response.json();
+
+  if (result.errors?.length) {
+    throw new Error(
+      result.errors.map((item) => item.message).join("; "),
+    );
+  }
+
+  return result.data;
+}
+
+function checkMutation(payload) {
+  if (!payload) {
+    throw new Error("Shopify returned an empty response.");
+  }
+
+  if (payload.userErrors?.length) {
+    throw new Error(
+      payload.userErrors.map((item) => item.message).join("; "),
+    );
+  }
+
+  return payload;
+}
+
+async function getSettings(admin) {
+  const data = await callAdmin(
+    admin,
+    `query ShippingSettings {
+      shop {
+        id
+        currencyCode
+      }
+      currentAppInstallation {
+        id
+        metafield(namespace: "free_shipping", key: "settings") {
+          value
+        }
+        giftDiscount: metafield(
+          namespace: "free_shipping"
+          key: "gift_discount_id"
+        ) {
+          value
+        }
+      }
+    }`,
+  );
+
+  const installation = data.currentAppInstallation;
+
+  if (!installation) {
+    throw new Error("Could not load app installation.");
+  }
+
+  const saved = JSON.parse(
+    installation.metafield?.value || "{}",
+  );
+
+  return {
+    installationId: installation.id,
+    shopId: data.shop.id,
+    currency: data.shop.currencyCode,
+    giftDiscountId: installation.giftDiscount?.value || "",
+    settings: { ...defaults, ...saved },
+  };
+}
+
+async function configureGiftDiscount(
+  admin,
+  id,
+  settings,
+  currency,
+) {
+  const enabled = Boolean(
+    settings.enabled && settings.giftEnabled,
+  );
+
+  if (!id && !enabled) return "";
+
+  const configuration = {
+    enabled,
+    giftVariantGid: settings.giftVariantGid,
+    giftMinimum: settings.giftMinimum,
+    currency,
+  };
+
+  const metafield = {
+    namespace: "$app:free-shipping-gift",
+    key: "configuration",
+    type: "json",
+    value: JSON.stringify(configuration),
+  };
+
+  const combinesWith = {
+    productDiscounts: false,
+    orderDiscounts: false,
+    shippingDiscounts: true,
+  };
+
+  if (id) {
+    const configured = await callAdmin(
+      admin,
+      `mutation GiftConfiguration(
+        $metafields: [MetafieldsSetInput!]!
+      ) {
+        metafieldsSet(metafields: $metafields) {
+          userErrors {
+            message
+          }
+        }
+      }`,
+      {
+        metafields: [
+          {
+            ...metafield,
+            ownerId: id,
+          },
+        ],
+      },
+    );
+
+    checkMutation(configured.metafieldsSet);
+
+    const updated = await callAdmin(
+      admin,
+      `mutation UpdateGift(
+        $id: ID!
+        $input: DiscountAutomaticAppInput!
+      ) {
+        discountAutomaticAppUpdate(
+          id: $id
+          automaticAppDiscount: $input
+        ) {
+          userErrors {
+            message
+          }
+        }
+      }`,
+      {
+        id,
+        input: {
+          title: "Free shipping bar — free gift",
+          endsAt: enabled ? null : new Date().toISOString(),
+          combinesWith,
+        },
+      },
+    );
+
+    checkMutation(updated.discountAutomaticAppUpdate);
+    return id;
+  }
+
+  const created = await callAdmin(
+    admin,
+    `mutation CreateGift($input: DiscountAutomaticAppInput!) {
+      discountAutomaticAppCreate(
+        automaticAppDiscount: $input
+      ) {
+        automaticAppDiscount {
+          discountId
+        }
+        userErrors {
+          message
+        }
+      }
+    }`,
+    {
+      input: {
+        title: "Free shipping bar — free gift",
+        functionHandle: "free-shipping-gift-discount",
+        discountClasses: ["PRODUCT"],
+        startsAt: new Date().toISOString(),
+        combinesWith,
+        metafields: [metafield],
+      },
+    },
+  );
+
+  const payload = checkMutation(
+    created.discountAutomaticAppCreate,
+  );
+
+  if (!payload.automaticAppDiscount?.discountId) {
+    throw new Error(
+      "Shopify did not return the gift discount ID.",
+    );
+  }
+
+  return payload.automaticAppDiscount.discountId;
+}
+
+export async function loader({ request }) {
+  const { admin } = await authenticate.admin(request);
+  return getSettings(admin);
+}
+
+export async function action({ request }) {
+  const { admin } = await authenticate.admin(request);
+
+  const {
+    installationId,
+    shopId,
+    currency,
+    giftDiscountId,
+    settings: previous,
+  } = await getSettings(admin);
+
+  const form = await request.formData();
+  const settings = { ...previous };
+
+  for (const key of [
+    "minimum",
+    "belowMessage",
+    "successMessage",
+    "iconUrl",
+    "background",
+    "textColor",
+    "barColor",
+    "displayLocation",
+    "layoutWidth",
+    "drawerSelector",
+    "giftMinimum",
+    "giftVariantGid",
+  ]) {
+    settings[key] = String(form.get(key) || "").trim();
+  }
+
+  for (const key of [
+    "enabled",
+    "giftEnabled",
+    "celebrationEnabled",
+  ]) {
+    settings[key] = form.get(key) === "on";
+  }
+
+  const error = validate(settings);
+  if (error) return error;
+
+  if (settings.giftEnabled) {
+    const result = await callAdmin(
+      admin,
+      `query SelectedGiftVariant($id: ID!) {
+        productVariant(id: $id) {
+          id
+          title
+          product {
+            title
+            status
+            requiresSellingPlan
+          }
+        }
+      }`,
+      {
+        id: settings.giftVariantGid,
+      },
+    );
+
+    const variant = result.productVariant;
+
+    if (
+      !variant ||
+      variant.product.status !== "ACTIVE" ||
+      variant.product.requiresSellingPlan
+    ) {
+      return invalid(
+        "giftVariantGid",
+        "Choose an active product supporting a one-time purchase.",
+      );
+    }
+
+    settings.giftVariantId = variant.id.split("/").pop();
+
+    settings.giftProductTitle =
+      variant.product.title +
+      (variant.title === "Default Title"
+        ? ""
+        : ` — ${variant.title}`);
+  } else if (
+    settings.giftVariantGid !== previous.giftVariantGid
+  ) {
+    settings.giftVariantGid = "";
+    settings.giftVariantId = "";
+    settings.giftProductTitle = "";
+  }
+
+  let discountId = giftDiscountId;
+
+  try {
+    discountId = await configureGiftDiscount(
+      admin,
+      giftDiscountId,
+      settings,
+      currency,
+    );
+  } catch (error) {
+    let rollback = "";
+
+    if (giftDiscountId) {
+      try {
+        await configureGiftDiscount(
+          admin,
+          giftDiscountId,
+          previous,
+          currency,
+        );
+      } catch {
+        rollback =
+          " Review the gift discount in Shopify Discounts; its previous configuration could not be restored.";
+      }
+    }
+
+    return {
+      error:
+        "Gift discount setup failed. Check write_discounts access " +
+        "and the free-shipping-gift-discount Function. " +
+        error.message +
+        rollback,
+      tab: "gift",
+    };
+  }
+
+  const metafields = [
+    {
+      ownerId: shopId,
+      namespace: "$app:free-shipping-gift",
+      key: "configuration",
+      type: "json",
+      value: JSON.stringify({
+        enabled: Boolean(settings.enabled && settings.giftEnabled),
+        giftVariantGid: settings.giftVariantGid,
+        giftMinimum: settings.giftMinimum,
+        currency,
+      }),
+    },
+    {
+      ownerId: installationId,
+      namespace: "free_shipping",
+      key: "settings",
+      type: "json",
+      value: JSON.stringify(settings),
+    },
+  ];
+
+  if (discountId) {
+    metafields.push({
+      ownerId: installationId,
+      namespace: "free_shipping",
+      key: "gift_discount_id",
+      type: "single_line_text_field",
+      value: discountId,
+    });
+  }
+
+  try {
+    const saved = await callAdmin(
+      admin,
+      `mutation SaveShippingSettings(
+        $metafields: [MetafieldsSetInput!]!
+      ) {
+        metafieldsSet(metafields: $metafields) {
+          userErrors {
+            message
+          }
+        }
+      }`,
+      { metafields },
+    );
+
+    checkMutation(saved.metafieldsSet);
+  } catch (error) {
+    let rollback = "";
+
+    if (discountId) {
+      try {
+        await configureGiftDiscount(
+          admin,
+          discountId,
+          giftDiscountId
+            ? previous
+            : { ...settings, enabled: false },
+          currency,
+        );
+      } catch {
+        rollback =
+          " Review Shopify Discounts: the gift discount could not be rolled back.";
+      }
+    }
+
+    return {
+      error:
+        `Settings were not saved. ${error.message}${rollback}`,
+      tab: "gift",
+    };
+  }
+
+  return { success: true, settings };
+}
+
+const fieldStyle = {
+  display: "grid",
+  gap: 8,
+  marginBottom: 20,
+};
+
+const inputStyle = {
+  padding: 10,
+  border: "1px solid #bbb",
+  borderRadius: 8,
+  font: "inherit",
+  width: "100%",
+  boxSizing: "border-box",
+};
+
+const buttonStyle = {
+  padding: "10px 16px",
+  background: "#172554",
+  color: "white",
+  border: 0,
+  borderRadius: 8,
+  cursor: "pointer",
+  font: "inherit",
+};
+
+function Panel({ id, active, children }) {
+  const isActive = active === id;
+
+  return (
+    <div
+      id={`shipping-panel-${id}`}
+      role="tabpanel"
+      aria-labelledby={`shipping-tab-${id}`}
+      aria-hidden={!isActive}
+      data-fs-settings-panel={id}
+      tabIndex={isActive ? 0 : -1}
+      style={{
+        display: isActive ? "block" : "none",
+        width: "100%",
+        minWidth: 0,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function SettingField({
+  label,
+  name,
+  draft,
+  change,
+  hint,
+  ...props
+}) {
+  return (
+    <label style={fieldStyle}>
+      {label}
+
+      <input
+        {...props}
+        name={name}
+        style={inputStyle}
+        value={draft[name]}
+        onChange={change}
+      />
+
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
+
+export default function ShippingSettings() {
+  const { settings, currency } = useLoaderData();
+  const result = useActionData();
+  const navigation = useNavigation();
+
+  const [draft, setDraft] = useState(settings);
+  const [activeTab, setActiveTab] = useState("general");
+  const [clientError, setClientError] = useState(null);
+  const [picking, setPicking] = useState(false);
+  const [dirty, setDirty] = useState(false);
+
+  const formRef = useRef(null);
+  const pickerRef = useRef(null);
+
+  const saving = navigation.state !== "idle";
+
+  const error =
+    clientError ||
+    (!dirty && result?.error ? result : null);
+
+  useEffect(() => {
+    if (result?.success) {
+      setDraft(result.settings);
+      setDirty(false);
+      setClientError(null);
+    } else if (result?.error) {
+      setDirty(false);
+      setClientError(result);
+    }
+  }, [result]);
+
+  useEffect(() => {
+    if (clientError?.tab) {
+      setActiveTab(clientError.tab);
+    }
+  }, [clientError]);
+
+  useEffect(() => {
+    if (!clientError?.tab || activeTab !== clientError.tab) {
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      if (clientError.field === "giftVariantGid") {
+        pickerRef.current?.focus();
+      } else {
+        formRef.current?.elements
+          .namedItem(clientError.field)
+          ?.focus();
+      }
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [clientError, activeTab]);
+
+  function change(event) {
+    const { name, type, checked, value } = event.target;
+
+    setDraft((old) => ({
+      ...old,
+      [name]: type === "checkbox" ? checked : value,
+    }));
+
+    setDirty(true);
+    setClientError(null);
+  }
+
+  async function chooseGift() {
+    setPicking(true);
+    setClientError(null);
+
+    try {
+      if (!window.shopify?.resourcePicker) {
+        throw new Error(
+          "Open this app inside Shopify Admin to choose a product.",
+        );
+      }
+
+      const selected = await window.shopify.resourcePicker({
+        type: "product",
+        action: "select",
+        multiple: false,
+        filter: {
+          variants: true,
+          draft: false,
+          archived: false,
+        },
+      });
+
+      // Cancelling preserves the previous selection.
+      if (!selected?.length) return;
+
+      const product = selected[0];
+      const variant = product.variants?.[0];
+
+      if (!variant?.id) {
+        throw new Error("Choose a product variant.");
+      }
+
+      setDraft((old) => ({
+        ...old,
+        giftVariantGid: variant.id,
+        giftVariantId: variant.id.split("/").pop(),
+        giftProductTitle:
+          product.title +
+          (variant.title === "Default Title"
+            ? ""
+            : ` — ${variant.title}`),
+      }));
+
+      setDirty(true);
+    } catch (error) {
+      setClientError(
+        invalid("giftVariantGid", error.message),
+      );
+    } finally {
+      setPicking(false);
+    }
+  }
+
+  function submit(event) {
+    const problem = validate(draft);
+
+    if (problem) {
+      event.preventDefault();
+      setClientError(problem);
+    } else {
+      setClientError(null);
+    }
+  }
+
+  function tabKeys(event, index) {
+    let next;
+
+    if (event.key === "ArrowRight") {
+      next = (index + 1) % tabs.length;
+    } else if (event.key === "ArrowLeft") {
+      next = (index + tabs.length - 1) % tabs.length;
+    } else if (event.key === "Home") {
+      next = 0;
+    } else if (event.key === "End") {
+      next = tabs.length - 1;
+    } else {
+      return;
+    }
+
+    event.preventDefault();
+    setActiveTab(tabs[next][0]);
+
+    formRef.current
+      ?.querySelector(`#shipping-tab-${tabs[next][0]}`)
+      ?.focus();
+  }
+
+  const fieldProps = { draft, change };
+
+  return (
+    <main
+      style={{
+        maxWidth: 800,
+        margin: "24px auto",
+        padding: "0 20px",
+        fontFamily: "system-ui",
+        color: "#172554",
+      }}
+    >
+      <h1>Free shipping settings</h1>
+
+      <p>
+        Manage shipping, gift selection, appearance, and display location.
+      </p>
+
+      {error && (
+        <p role="alert" style={{ color: "#b91c1c" }}>
+          {error.error}
+        </p>
+      )}
+
+      {result?.success && !dirty && !error && (
+        <p role="status" style={{ color: "#15803d" }}>
+          Settings saved successfully.
+        </p>
+      )}
+
+      <Form
+        ref={formRef}
+        method="post"
+        noValidate
+        onSubmitCapture={submit}
+        style={{
+          background: "#fff",
+          border: "1px solid #ddd",
+          borderRadius: 12,
+        }}
+      >
+        <div
+          role="tablist"
+          aria-label="Shipping settings"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
+            padding: 16,
+            borderBottom: "1px solid #ddd",
+          }}
+        >
+          {tabs.map(([id, label], index) => (
+            <button
+              key={id}
+              id={`shipping-tab-${id}`}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === id}
+              aria-controls={`shipping-panel-${id}`}
+              tabIndex={activeTab === id ? 0 : -1}
+              onClick={() => setActiveTab(id)}
+              onKeyDown={(event) => tabKeys(event, index)}
+              style={{
+                ...buttonStyle,
+                background:
+                  activeTab === id ? "#172554" : "#fff",
+                color:
+                  activeTab === id ? "#fff" : "#172554",
+                border: "1px solid #d1d5db",
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ padding: 20 }}>
+          <Panel id="general" active={activeTab}>
+            <h2>General</h2>
+
+            <label style={fieldStyle}>
+              <span>
+                <input
+                  name="enabled"
+                  type="checkbox"
+                  checked={draft.enabled}
+                  onChange={change}
+                />{" "}
+                Enable storefront widget
+              </span>
+            </label>
+
+            <SettingField
+              {...fieldProps}
+              name="minimum"
+              label={`Minimum order amount (${currency})`}
+              type="number"
+              min="0.01"
+              max="9999999.99"
+              step="0.01"
+            />
+
+            <p>
+              Configure a matching free-shipping rate in Shopify →
+              Settings → Shipping and delivery.
+            </p>
+          </Panel>
+
+          <Panel id="design" active={activeTab}>
+            <h2>Content & Design</h2>
+
+            <SettingField
+              {...fieldProps}
+              name="belowMessage"
+              label="Below-minimum message"
+              maxLength={250}
+              hint="Use {amount} for the amount still needed."
+            />
+
+            <SettingField
+              {...fieldProps}
+              name="successMessage"
+              label="Success message"
+              maxLength={250}
+            />
+
+            <SettingField
+              {...fieldProps}
+              name="iconUrl"
+              label="GIF or image URL"
+              type="url"
+              placeholder="https://cdn.shopify.com/..."
+              hint="Leave empty for the default truck icon."
+            />
+
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 24,
+              }}
+            >
+              {[
+                ["background", "Background"],
+                ["textColor", "Text color"],
+                ["barColor", "Progress bar"],
+              ].map(([name, label]) => (
+                <label key={name} style={fieldStyle}>
+                  {label}
+
+                  <input
+                    type="color"
+                    name={name}
+                    value={draft[name]}
+                    onChange={change}
+                    style={{ width: 64, height: 40 }}
+                  />
+                </label>
+              ))}
+            </div>
+          </Panel>
+
+          <Panel id="gift" active={activeTab}>
+            <h2>Free Gift</h2>
+
+            <label style={fieldStyle}>
+              <span>
+                <input
+                  name="giftEnabled"
+                  type="checkbox"
+                  checked={draft.giftEnabled}
+                  onChange={change}
+                />{" "}
+                Enable automatic free gift
+              </span>
+            </label>
+
+            <div hidden={!draft.giftEnabled}>
+              <SettingField
+                {...fieldProps}
+                name="giftMinimum"
+                label={`Gift minimum amount (${currency})`}
+                type="number"
+                min="0.01"
+                max="9999999.99"
+                step="0.01"
+                hint="Must be greater than the shipping minimum."
+              />
+
+              <input
+                type="hidden"
+                name="giftVariantGid"
+                value={draft.giftVariantGid}
+              />
+
+              <div
+                style={{
+                  padding: 16,
+                  border: "1px solid #ddd",
+                  borderRadius: 8,
+                  marginBottom: 20,
+                }}
+              >
+                <p>
+                  <strong>Selected gift:</strong>{" "}
+                  {draft.giftProductTitle || "No product selected"}
+                </p>
+
+                <button
+                  ref={pickerRef}
+                  type="button"
+                  disabled={picking || saving}
+                  onClick={chooseGift}
+                  style={buttonStyle}
+                >
+                  {picking
+                    ? "Opening picker…"
+                    : draft.giftVariantGid
+                      ? "Change gift product"
+                      : "Choose gift product"}
+                </button>
+
+                {draft.giftVariantGid && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => {
+                      setDraft((old) => ({
+                        ...old,
+                        giftVariantGid: "",
+                        giftVariantId: "",
+                        giftProductTitle: "",
+                      }));
+                      setDirty(true);
+                    }}
+                    style={{
+                      marginLeft: 12,
+                      padding: 10,
+                    }}
+                  >
+                    Clear selection
+                  </button>
+                )}
+              </div>
+
+              <p style={{ color: "#64748b", fontSize: 14 }}>
+                Choose an active, stocked product variant published to
+                Online Store. This screen saves gift settings. Cart
+                automation and a Shopify discount must also be connected
+                before the gift is available to customers.
+              </p>
+            </div>
+
+            <label style={fieldStyle}>
+              <span>
+                <input
+                  type="checkbox"
+                  name="celebrationEnabled"
+                  checked={draft.celebrationEnabled}
+                  onChange={change}
+                />{" "}
+                Enable confetti when rewards unlock
+              </span>
+            </label>
+          </Panel>
+
+          <Panel id="display" active={activeTab}>
+            <h2>Display</h2>
+
+            <label style={fieldStyle}>
+              Layout width
+
+              <select
+                name="layoutWidth"
+                value={draft.layoutWidth || "container"}
+                onChange={change}
+                style={inputStyle}
+              >
+                <option value="container">Container</option>
+                <option value="full-width">Full width</option>
+              </select>
+
+              <small>
+                Container centers the content. Full width fills the
+                available page, screen, or drawer width.
+              </small>
+            </label>
+
+            <label style={fieldStyle}>
+              Display location
+
+              <select
+                name="displayLocation"
+                value={draft.displayLocation}
+                onChange={change}
+                style={inputStyle}
+              >
+                {displayLocations.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div hidden={draft.displayLocation !== "cart-drawer"}>
+              <SettingField
+                {...fieldProps}
+                name="drawerSelector"
+                label="Cart drawer CSS selector"
+                maxLength={200}
+                hint="Enter your theme's visible drawer content selector."
+              />
+            </div>
+
+            <p>
+              Header and footer scroll with the page. Fixed layouts stay
+              in the selected corner.
+            </p>
+          </Panel>
+        </div>
+
+        <div
+          style={{
+            position: "sticky",
+            bottom: 0,
+            padding: "14px 20px",
+            background: "#fff",
+            borderTop: "1px solid #ddd",
+            borderRadius: "0 0 12px 12px",
+            zIndex: 2,
+          }}
+        >
+          <button
+            type="submit"
+            disabled={saving || picking}
+            style={buttonStyle}
+          >
+            {saving ? "Saving…" : "Save all settings"}
+          </button>
+        </div>
+      </Form>
+    </main>
+  );
+}
+
+export function ErrorBoundary() {
+  return boundary.error(useRouteError());
+}
+
+export const headers = (args) => boundary.headers(args);

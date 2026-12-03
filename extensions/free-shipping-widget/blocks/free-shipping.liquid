@@ -1,0 +1,89 @@
+{% assign config = app.metafields.free_shipping.settings.value %}
+
+{% comment %}
+  Keep the hidden controller available when the widget is disabled,
+  so the updated JavaScript can clean up app-added gifts.
+  The theme app embed must remain enabled for that cleanup to run.
+{% endcomment %}
+
+{% if config != blank %}
+  <free-shipping-widget
+    hidden
+    data-config="{{ config | json | escape }}"
+    data-currency="{{ shop.currency | escape }}"
+  >
+    <div class="fs-card">
+      <span class="fs-icon" aria-hidden="true">
+        {% if config.iconUrl != blank %}
+          <img
+            src="{{ config.iconUrl | escape }}"
+            alt=""
+            width="48"
+            height="48"
+            decoding="async"
+          >
+        {% else %}
+          🚚
+        {% endif %}
+      </span>
+
+      <div class="fs-content">
+        <p
+          class="fs-message"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        ></p>
+
+        <div
+          class="fs-track"
+          role="progressbar"
+          aria-label="Progress toward free shipping and a free gift"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <span class="fs-fill"></span>
+        </div>
+
+        <ol
+          class="fs-milestones"
+          aria-label="Reward milestones"
+        >
+          <li data-milestone="start">
+            <span class="fs-dot" aria-hidden="true">1</span>
+            <span>Add products</span>
+          </li>
+
+          <li data-milestone="shipping">
+            <span class="fs-dot" aria-hidden="true">2</span>
+            <span>Free shipping</span>
+          </li>
+
+          <li data-milestone="gift" hidden>
+            <span class="fs-dot" aria-hidden="true">3</span>
+            <span>Free gift</span>
+          </li>
+        </ol>
+
+        <p
+          class="fs-gift-note"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          hidden
+        ></p>
+      </div>
+    </div>
+  </free-shipping-widget>
+{% endif %}
+
+{% schema %}
+{
+  "name": "Free shipping bar",
+  "target": "body",
+  "stylesheet": "free-shipping.css",
+  "javascript": "free-shipping.js",
+  "settings": []
+}
+{% endschema %}

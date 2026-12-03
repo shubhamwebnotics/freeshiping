@@ -1,0 +1,44 @@
+query CartInput {
+  cart {
+    lines {
+      id
+      quantity
+
+      gift: attribute(key: "_free_shipping_gift") {
+        value
+      }
+
+      sellingPlanAllocation {
+        sellingPlan {
+          id
+        }
+      }
+
+      merchandise {
+        __typename
+
+        ... on ProductVariant {
+          id
+        }
+      }
+
+      cost {
+        subtotalAmount {
+          amount
+          currencyCode
+        }
+      }
+    }
+  }
+
+  discount {
+    discountClasses
+
+    metafield(
+      namespace: "$app:free-shipping-gift"
+      key: "configuration"
+    ) {
+      jsonValue
+    }
+  }
+}

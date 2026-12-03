@@ -1,0 +1,489 @@
+/* Hidden widget and hidden reward elements */
+free-shipping-widget[hidden],
+free-shipping-widget .fs-milestones li[hidden],
+free-shipping-widget .fs-gift-note[hidden] {
+  display: none !important;
+}
+
+/* Default: normal page flow */
+free-shipping-widget {
+  display: block;
+  position: static;
+  inset: auto;
+  transform: none;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  z-index: auto;
+  box-sizing: border-box;
+  font-family: system-ui, sans-serif;
+}
+
+free-shipping-widget *,
+free-shipping-widget *::before,
+free-shipping-widget *::after {
+  box-sizing: border-box;
+}
+
+/* Card */
+free-shipping-widget .fs-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid #00000014;
+  border-radius: 16px;
+  background: var(--fs-background, #ffffff);
+  color: var(--fs-text, #172554);
+  box-shadow: 0 8px 32px #00000024;
+}
+
+/* GIF / image / default icon */
+free-shipping-widget .fs-icon {
+  display: block;
+  flex: 0 0 48px;
+  width: 48px;
+  font-size: 36px;
+  line-height: 1;
+  text-align: center;
+}
+
+free-shipping-widget .fs-icon img {
+  display: block;
+  width: 48px;
+  height: 48px;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+/* Content */
+free-shipping-widget .fs-content {
+  flex: 1;
+  min-width: 0;
+}
+
+free-shipping-widget .fs-message {
+  margin: 0 0 24px;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Progress bar */
+free-shipping-widget .fs-track {
+    width: 100%;
+    height: 9px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: #e5e7eb;
+    position: absolute;
+    top: 60px;
+    z-index: 0;
+}
+
+free-shipping-widget .fs-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--fs-bar, #16a34a);
+  transition: width 250ms ease;
+}
+
+/* Three reward milestones */
+free-shipping-widget .fs-milestones {
+    list-style: none;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0;
+    margin: 12px 0 0;
+    font-size: 11px;
+    line-height: 1.4;
+    z-index: 2;
+    position: relative;
+}
+
+free-shipping-widget .fs-milestones li {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  margin: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* Milestone number / check icon */
+free-shipping-widget .fs-dot {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  background-color: #fff;
+}
+
+/* Completed milestone */
+free-shipping-widget .fs-complete .fs-dot {
+  border-color: transparent;
+  background: var(--fs-bar, #16a34a);
+  color: #ffffff;
+}
+
+/* Gift availability / discount notice */
+free-shipping-widget .fs-gift-note {
+  margin: 10px 0 0;
+  color: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Cart page */
+free-shipping-widget[data-location="cart-page"] {
+  width: min(680px, calc(100% - 32px));
+  margin: 20px auto;
+}
+
+/* Cart drawer, including the JavaScript-created mirror */
+free-shipping-widget[data-location="cart-drawer"] {
+  position: static;
+  inset: auto;
+  transform: none;
+  width: auto;
+  margin: 12px;
+}
+
+/* Header / footer: scroll with the page */
+free-shipping-widget[data-location="header-top"],
+free-shipping-widget[data-location="footer-bottom"] {
+  position: static !important;
+  inset: auto !important;
+  transform: none !important;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  z-index: auto;
+}
+
+free-shipping-widget[data-location="header-top"] .fs-card,
+free-shipping-widget[data-location="footer-bottom"] .fs-card {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Only corner layouts are fixed */
+free-shipping-widget[data-location="left-top"],
+free-shipping-widget[data-location="left-bottom"],
+free-shipping-widget[data-location="right-top"],
+free-shipping-widget[data-location="right-bottom"] {
+  position: fixed;
+  inset: auto;
+  transform: none;
+  width: min(440px, calc(100% - 32px));
+  margin: 0;
+  z-index: 1000;
+}
+
+free-shipping-widget[data-location="left-top"] {
+  top: 20px;
+  left: 16px;
+}
+
+free-shipping-widget[data-location="left-bottom"] {
+  bottom: 20px;
+  left: 16px;
+}
+
+free-shipping-widget[data-location="right-top"] {
+  top: 20px;
+  right: 16px;
+}
+
+free-shipping-widget[data-location="right-bottom"] {
+  bottom: 20px;
+  right: 16px;
+}
+
+/* Full-screen celebration overlay */
+.fs-confetti-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2147483647;
+}
+
+.fs-confetti-piece {
+  position: absolute;
+  top: 58%;
+  left: 50%;
+  width: 9px;
+  height: 15px;
+  pointer-events: none;
+}
+
+/* Mobile */
+@media (max-width: 480px) {
+  free-shipping-widget .fs-card {
+    gap: 10px;
+    padding: 14px;
+  }
+
+  free-shipping-widget .fs-icon {
+    flex-basis: 40px;
+    width: 40px;
+    font-size: 30px;
+  }
+
+  free-shipping-widget .fs-icon img {
+    width: 40px;
+    height: 40px;
+  }
+
+  free-shipping-widget .fs-message {
+    font-size: 13px;
+  }
+}
+
+/* Respect reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  free-shipping-widget .fs-fill {
+    transition: none;
+  }
+
+  free-shipping-widget .fs-icon img {
+    display: none;
+  }
+
+  free-shipping-widget .fs-icon:has(img)::after {
+    content: "🚚";
+  }
+
+  .fs-confetti-layer {
+    display: none !important;
+  }
+}
+
+/* FS_LAYOUT_WIDTH */
+
+/* Container layouts inside normal page content. */
+free-shipping-widget[data-layout-width="container"]:is(
+  [data-location="cart-page"],
+  [data-location="header-top"],
+  [data-location="footer-bottom"]
+) {
+  width: min(1200px, calc(100% - 32px));
+  max-width: 1200px;
+  margin-inline: auto;
+}
+
+/* Full width inside normal page content. */
+free-shipping-widget[data-layout-width="full-width"]:is(
+  [data-location="cart-page"],
+  [data-location="header-top"],
+  [data-location="footer-bottom"]
+) {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+}
+
+/* Full-width fixed bars. */
+free-shipping-widget[data-layout-width="full-width"]:is(
+  [data-location="left-top"],
+  [data-location="left-bottom"],
+  [data-location="right-top"],
+  [data-location="right-bottom"]
+) {
+  width: 100%;
+  max-width: none;
+  left: 0;
+  right: 0;
+}
+
+/* Drawer width stays within the drawer. */
+free-shipping-widget[data-location="cart-drawer"][data-layout-width="container"] {
+  width: auto;
+  max-width: none;
+  margin: 12px;
+}
+
+free-shipping-widget[data-location="cart-drawer"][data-layout-width="full-width"] {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+free-shipping-widget[data-layout-width="full-width"] .fs-card {
+  border-radius: 0;
+}/* Layout correction */
+free-shipping-widget {
+  min-width: 0;
+  max-width: 100%;
+}
+
+free-shipping-widget .fs-card {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  box-sizing: border-box;
+}
+
+free-shipping-widget .fs-content {
+  position: relative;
+  flex: 1 1 0%;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Keep the progress line inside the content */
+free-shipping-widget .fs-content .fs-track {
+  position: relative;
+  inset: auto;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: 9px;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e5e7eb;
+  z-index: auto;
+}
+
+free-shipping-widget .fs-content .fs-fill {
+  position: static;
+  display: block;
+  max-width: 100%;
+  height: 100%;
+}
+
+/* Override the milestone styles injected by JavaScript */
+free-shipping-widget .fs-content .fs-milestones {
+    position: relative;
+    inset: auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    width: 100%;
+    min-width: 0;
+    gap: 8px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+    color: inherit;
+    z-index: auto;
+    margin-top: -20px;
+}
+
+free-shipping-widget .fs-content .fs-milestones > li {
+  position: static;
+  display: flex;
+  flex: 1 1 0%;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+free-shipping-widget .fs-content .fs-dot {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: var(--fs-background, #fff);
+  color: inherit;
+}
+
+free-shipping-widget .fs-content .fs-complete .fs-dot {
+  border-color: var(--fs-bar, #16a34a);
+  background: var(--fs-bar, #16a34a);
+  color: #fff;
+}
+
+/* Center the entire widget in Container mode */
+free-shipping-widget[data-layout-width="container"]:is(
+  [data-location="header-top"],
+  [data-location="footer-bottom"],
+  [data-location="cart-page"]
+) {
+  position: static;
+  width: calc(100% - 32px);
+  max-width: 1200px;
+  margin: 16px auto;
+  transform: none;
+}
+
+/* Full width stays within its parent */
+free-shipping-widget[data-layout-width="full-width"]:is(
+  [data-location="header-top"],
+  [data-location="footer-bottom"],
+  [data-location="cart-page"]
+) {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+}
+
+free-shipping-widget[data-layout-width="container"] .fs-card {
+  border-radius: 12px;
+}
+
+free-shipping-widget .fs-icon {
+  flex: 0 0 48px;
+  width: 48px;
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  free-shipping-widget .fs-card {
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px 12px;
+  }
+
+  free-shipping-widget .fs-icon {
+    flex-basis: 32px;
+    width: 32px;
+    font-size: 28px;
+  }
+
+  free-shipping-widget .fs-icon img {
+    width: 32px;
+    height: 32px;
+  }
+
+  free-shipping-widget .fs-content .fs-milestones > li {
+    font-size: 10px;
+  }
+
+  free-shipping-widget .fs-message {
+    font-size: 13px;
+  }
+}
