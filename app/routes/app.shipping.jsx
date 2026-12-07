@@ -228,6 +228,41 @@ async function getSettings(admin) {
   };
 }
 
+async function resolveGiftDiscountId(admin, id) {
+  if (!id) return "";
+
+  // Only an explicit null result means the saved discount was deleted.
+  // Authentication, permission, and network errors must propagate.
+  const data = await callAdmin(
+    admin,
+    `query ExistingGiftDiscount($id: ID!) {
+      automaticDiscountNode(id: $id) {
+        id
+        automaticDiscount {
+          __typename
+        }
+      }
+    }`,
+    { id },
+  );
+
+  if (!data || !("automaticDiscountNode" in data)) {
+    throw new Error("Shopify did not return the gift discount lookup result.");
+  }
+
+  const node = data.automaticDiscountNode;
+  if (node === null) return "";
+
+  if (
+    node?.id !== id ||
+    node.automaticDiscount?.__typename !== "DiscountAutomaticApp"
+  ) {
+    throw new Error("The saved gift discount does not refer to an app discount.");
+  }
+
+  return node.id;
+}
+
 async function configureGiftDiscount(
   admin,
   id,
@@ -446,23 +481,36 @@ export async function action({ request }) {
     settings.giftProductTitle = "";
   }
 
-  let discountId = giftDiscountId;
+  let existingGiftDiscountId;
+
+  try {
+    existingGiftDiscountId = await resolveGiftDiscountId(admin, giftDiscountId);
+  } catch (error) {
+    return {
+      error:
+        "Could not verify the saved gift discount. No replacement was created. " +
+        error.message,
+      tab: "gift",
+    };
+  }
+
+  let discountId = existingGiftDiscountId;
 
   try {
     discountId = await configureGiftDiscount(
       admin,
-      giftDiscountId,
+      existingGiftDiscountId,
       settings,
       currency,
     );
   } catch (error) {
     let rollback = "";
 
-    if (giftDiscountId) {
+    if (existingGiftDiscountId) {
       try {
         await configureGiftDiscount(
           admin,
-          giftDiscountId,
+          existingGiftDiscountId,
           previous,
           currency,
         );
@@ -538,7 +586,7 @@ export async function action({ request }) {
         await configureGiftDiscount(
           admin,
           discountId,
-          giftDiscountId
+          existingGiftDiscountId
             ? previous
             : { ...settings, enabled: false },
           currency,
