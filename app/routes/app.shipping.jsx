@@ -296,29 +296,8 @@ async function configureGiftDiscount(
   };
 
   if (id) {
-    const configured = await callAdmin(
-      admin,
-      `mutation GiftConfiguration(
-        $metafields: [MetafieldsSetInput!]!
-      ) {
-        metafieldsSet(metafields: $metafields) {
-          userErrors {
-            message
-          }
-        }
-      }`,
-      {
-        metafields: [
-          {
-            ...metafield,
-            ownerId: id,
-          },
-        ],
-      },
-    );
-
-    checkMutation(configured.metafieldsSet);
-
+    // Write configuration through the discount mutation, rather than
+    // using the discount ID as a standalone metafieldsSet owner.
     const updated = await callAdmin(
       admin,
       `mutation UpdateGift(
@@ -330,6 +309,7 @@ async function configureGiftDiscount(
           automaticAppDiscount: $input
         ) {
           userErrors {
+            field
             message
           }
         }
@@ -340,6 +320,7 @@ async function configureGiftDiscount(
           title: "Free shipping bar — free gift",
           endsAt: enabled ? null : new Date().toISOString(),
           combinesWith,
+          metafields: [metafield],
         },
       },
     );
