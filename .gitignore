@@ -50,3 +50,6 @@ shopify.app.local.toml
 *.sqlite-*
 *.db
 *.db-*
+# Agent-only configuration and local backup files
+.codex/
+*-backup-*.txt

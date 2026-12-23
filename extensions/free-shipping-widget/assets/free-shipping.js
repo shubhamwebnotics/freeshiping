@@ -20,6 +20,16 @@
   const delay = (ms) =>
     new Promise((resolve) => setTimeout(resolve, ms));
 
+  const sectionPrefix = "shopify-section-";
+  const sectionSelector = `[id^="${sectionPrefix}"]`;
+  const cartSectionsSelector = [
+    'form[action$="/cart"]', 'form[action$="/cart/"]', 'form[action*="/cart?"]',
+    "cart-items", "cart-footer",
+    '[id*="cart-items" i]', '[id*="cart-footer" i]',
+    '[id*="cart-subtotal" i]', '.cart__items', '.cart__footer',
+    '[data-cart-subtotal]', 'button[name="checkout"]', '#checkout',
+  ].join(",");
+
   class FreeShippingWidget extends HTMLElement {
     connectedCallback() {
       if (this.hasAttribute("data-fs-mirror") || this.started) {
@@ -114,6 +124,15 @@
       this.failedFingerprint = null;
 
       this.onRefresh = () => this.refresh();
+      this.onCartChange = (event) => {
+        const target = event.target;
+        if (event.type === "change" && !target?.closest?.(cartSectionsSelector)) return;
+        if (event.type === "click" && !target?.closest?.('button[name="plus"], button[name="minus"], a[href*="/cart/change"], [data-quantity-plus], [data-quantity-minus]')) return;
+        clearTimeout(this.cartChangeTimer);
+        // Let the theme finish its own AJAX request first; polling remains
+        // a fallback for themes that don't expose cart events.
+        this.cartChangeTimer = setTimeout(this.onRefresh, 500);
+      };
 
       this.onVisible = () => {
         if (!document.hidden) this.refresh();
@@ -133,6 +152,10 @@
         "free-shipping:refresh",
         this.onRefresh,
       );
+      document.addEventListener("change", this.onCartChange);
+      document.addEventListener("click", this.onCartChange);
+      document.addEventListener("cart:updated", this.onCartChange);
+      document.addEventListener("cart:change", this.onCartChange);
 
       document.addEventListener(
         "visibilitychange",
@@ -147,7 +170,14 @@
       this.refresh();
 
       this.timer = setInterval(() => {
-        if (!document.hidden) this.refresh();
+        if (document.hidden || !this.config.enabled) return;
+        // No background cart polling on unrelated pages when there is no
+        // automatic gift to maintain and the bar is cart-page only.
+        if (!this.giftEnabled && this.location === "cart-page") {
+          const cartPath = new URL(`${root()}cart`, location.origin).pathname.replace(/\/+$/, "");
+          if (location.pathname.replace(/\/+$/, "") !== cartPath) return;
+        }
+        this.refresh();
       }, 4000);
     }
 
@@ -167,7 +197,7 @@
         this.onReady = null;
 
         clearInterval(this.timer);
-        clearTimeout(this.reloadTimer);
+        clearTimeout(this.cartChangeTimer);
 
         this.observer?.disconnect();
         this.mirror?.remove();
@@ -177,6 +207,10 @@
           "free-shipping:refresh",
           this.onRefresh,
         );
+        document.removeEventListener("change", this.onCartChange);
+        document.removeEventListener("click", this.onCartChange);
+        document.removeEventListener("cart:updated", this.onCartChange);
+        document.removeEventListener("cart:change", this.onCartChange);
 
         document.removeEventListener(
           "visibilitychange",
@@ -430,6 +464,10 @@
     }
 
     async request(path, body) {
+      return this.requestJson(`${root()}${path}`, body);
+    }
+
+    async requestJson(url, body) {
       const controller = new AbortController();
       this.controller = controller;
 
@@ -439,7 +477,7 @@
       );
 
       try {
-        const response = await fetch(`${root()}${path}`, {
+        const response = await fetch(url, {
           method: body ? "POST" : "GET",
           credentials: "same-origin",
           cache: "no-store",
@@ -465,6 +503,127 @@
       } finally {
         clearTimeout(timeout);
       }
+    }
+
+    isCartPage() {
+      const cartPath = new URL(`${root()}cart`, location.origin).pathname;
+      const normalize = (path) => path.replace(/\/+$/, "");
+      return normalize(location.pathname) === normalize(cartPath);
+    }
+
+    cartSnapshot(cart) {
+      return JSON.stringify({
+        currency: cart.currency,
+        total: cart.total_price,
+        count: cart.item_count,
+        items: cart.items.map((item) => [item.key, item.quantity, item.final_line_price]),
+      });
+    }
+
+    // Discover only cart-related sections; do not overwrite unrelated theme markup.
+    cartRenderTargets() {
+      const targets = new Map();
+      const add = (node, sectionId, selector, required = false, preserveHost = false) => {
+        if (!node || !sectionId || targets.has(node)) return;
+        targets.set(node, { node, sectionId, selector, required, preserveHost });
+      };
+      const main = document.querySelector("main, [role='main']");
+      if (this.isCartPage() && main) {
+        for (const element of main.querySelectorAll(cartSectionsSelector)) {
+          const section = element.closest(sectionSelector);
+          if (section && main.contains(section)) {
+            add(section, section.id.slice(sectionPrefix.length), null, true);
+          }
+        }
+      }
+
+      const badge = document.getElementById("cart-icon-bubble");
+      if (badge) {
+        // Dawn exposes a static cart-icon-bubble section. Other themes may
+        // render it inside their header section; extract only the icon.
+        const section = badge.closest(sectionSelector);
+        add(badge, section?.id.slice(sectionPrefix.length) || "cart-icon-bubble", "#cart-icon-bubble", this.isCartPage());
+      }
+
+      // A section-backed drawer can be refreshed without replacing its host
+      // element (and consequently without opening or closing it).
+      let drawer;
+      try {
+        drawer = document.querySelector(this.config.drawerSelector || "cart-drawer");
+      } catch { /* An invalid custom selector must not break cart-page sync. */ }
+      if (drawer && (drawer.localName === "cart-drawer" || /cart.*drawer|drawer.*cart/i.test(drawer.id)) && drawer !== main && drawer !== document.body && drawer !== document.documentElement) {
+        const section = drawer.closest(sectionSelector);
+        const selector = drawer.id ? `#${CSS.escape(drawer.id)}` : drawer.localName === "cart-drawer" ? "cart-drawer" : null;
+        if (selector && section) {
+          add(drawer, section.id.slice(sectionPrefix.length), selector, false, true);
+        } else if (selector && drawer.localName === "cart-drawer") {
+          add(drawer, "cart-drawer", selector, false, true);
+        }
+      }
+      return [...targets.values()];
+    }
+
+    async requestCartSections(ids) {
+      const sections = {};
+      // Shopify's Section Rendering API supports at most five IDs per request.
+      for (let index = 0; index < ids.length; index += 5) {
+        const url = new URL(location.href);
+        url.hash = "";
+        url.searchParams.delete("sections[]");
+        url.searchParams.delete("section_id");
+        url.searchParams.set("sections", ids.slice(index, index + 5).join(","));
+        const result = await this.requestJson(url.pathname + url.search);
+        Object.assign(sections, result);
+      }
+      return sections;
+    }
+
+    async syncCartUI(cart) {
+      const onCartPage = this.isCartPage();
+      const targets = this.cartRenderTargets();
+      const cartSections = targets.filter((target) => target.required && !target.selector);
+      if (onCartPage && !cartSections.length) return "reload";
+      if (!targets.length) return "updated";
+
+      const ids = [...new Set(targets.map((target) => target.sectionId))];
+      const sections = await this.requestCartSections(ids);
+      // A shopper may have changed quantities during the rendering request.
+      // Never overwrite their latest cart with stale section HTML.
+      const current = await this.request("cart.js");
+      if (this.cartSnapshot(current) !== this.cartSnapshot(cart)) return "retry";
+
+      const parser = new DOMParser();
+      const replacements = [];
+      for (const target of targets) {
+        const markup = sections[target.sectionId];
+        const parsed = typeof markup === "string" ? parser.parseFromString(markup, "text/html") : null;
+        const replacement = target.selector
+          ? parsed?.querySelector(target.selector)
+          : parsed?.getElementById(target.node.id);
+        if (!target.node.isConnected || !replacement) {
+          if (target.required) return "reload";
+          continue;
+        }
+        // Avoid replacing a controller or a nested section twice.
+        if (replacements.some(({ target: other }) => other.node.contains(target.node))) continue;
+        replacements.push({ target, replacement });
+      }
+
+      // Keep the user's current cart note through a section refresh.
+      const oldNote = document.querySelector('textarea[name="note"]');
+      const noteValue = oldNote?.value;
+      for (const { target, replacement } of replacements) {
+        if (target.node.contains(this.wrapper)) document.body.append(this.wrapper);
+        if (target.preserveHost) {
+          target.node.replaceChildren(...replacement.childNodes);
+        } else {
+          target.node.replaceWith(replacement);
+        }
+      }
+      const newNote = document.querySelector('textarea[name="note"]');
+      if (newNote && noteValue !== undefined) newNote.value = noteValue;
+      this.place();
+      return "updated";
     }
 
     qualifyingSubtotal(cart) {
@@ -515,8 +674,8 @@
 
       if (Object.keys(updates).length) {
         await this.request("cart/update.js", { updates });
-        cart = await this.request("cart.js");
         this.cartMutated = true;
+        cart = await this.request("cart.js");
       }
 
       const fingerprint = this.fingerprint(cart);
@@ -559,7 +718,9 @@
         } catch (error) {
           // An add may succeed even if its response times out.
           // Read the cart instead of blindly adding again.
+          const before = this.cartSnapshot(cart);
           cart = await this.request("cart.js");
+          if (before !== this.cartSnapshot(cart)) this.cartMutated = true;
 
           this.failedFingerprint = fingerprint;
           this.giftNotice =
@@ -962,6 +1123,33 @@
           // Keep using memory state.
         }
 
+        if (!this.isConnected) return;
+
+        // Synchronize the actual theme cart immediately, rather than waiting
+        // three seconds while a removed gift still appears as a paid line.
+        if (this.cartMutated || this.needsCartSync) {
+          this.needsCartSync = true;
+          let outcome;
+          try {
+            outcome = await this.syncCartUI(cart);
+          } catch (error) {
+            console.warn("[Free shipping cart sync]", error.message);
+            outcome = this.isCartPage() ? "reload" : "updated";
+          }
+          if (outcome === "retry") {
+            this.refreshAgain = true;
+            return;
+          }
+          this.needsCartSync = false;
+          if (outcome === "reload") {
+            // Unknown themes or failed sections: a safe, immediate fallback
+            // is preferable to showing outdated prices and quantities.
+            location.reload();
+            return;
+          }
+          document.dispatchEvent(new CustomEvent("free-shipping:cart-updated", { detail: { cart } }));
+        }
+
         if (
           cart.currency !==
           this.dataset.currency
@@ -976,8 +1164,6 @@
           return;
         }
 
-        if (!this.isConnected) return;
-
         if (this.config.enabled) {
           this.renderCart(cart);
         } else {
@@ -989,35 +1175,6 @@
           }
         }
 
-        if (this.cartMutated) {
-          document.dispatchEvent(
-            new CustomEvent(
-              "free-shipping:cart-updated",
-              {
-                detail: { cart },
-              },
-            ),
-          );
-
-          const cartPath = new URL(
-            `${root()}cart`,
-            location.origin,
-          ).pathname.replace(/\/+$/, "");
-
-          if (
-            location.pathname.replace(
-              /\/+$/,
-              "",
-            ) === cartPath &&
-            !this.reloadTimer
-          ) {
-            // Refresh actual cart lines after showing the reward.
-            this.reloadTimer = setTimeout(
-              () => location.reload(),
-              3000,
-            );
-          }
-        }
       };
 
       try {
@@ -1030,6 +1187,7 @@
           await work();
         }
       } catch (error) {
+        if (this.cartMutated) this.needsCartSync = true;
         if (
           this.isConnected &&
           this.config.enabled

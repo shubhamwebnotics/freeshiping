@@ -1,10 +1,3 @@
-import {
-  DiscountClass,
-  OrderDiscountSelectionStrategy,
-  ProductDiscountSelectionStrategy,
-} from '../generated/api';
-
-
 /**
   * @typedef {import("../generated/api").CartInput} RunInput
   * @typedef {import("../generated/api").CartLinesDiscountsGenerateRunResult} CartLinesDiscountsGenerateRunResult
@@ -40,25 +33,19 @@ export function cartLinesDiscountsGenerateRun(input) {
 
   const lines = input.cart?.lines || [];
 
-  // Exclude gift variants so they cannot unlock their own reward.
-  // Count purchased products, including the selected gift variant.
-  // Exclude only lines marked as promotional gifts.
-  const qualifying = lines.filter(
-    (line) =>
-      line.gift?.value !== "1" &&
-      line.merchandise?.__typename === "ProductVariant",
-  );
+  // Count normal purchases of the gift variant; exclude only promotional lines.
   const qualifyingLines = lines.filter(
-  (line) =>
-    line.merchandise?.__typename === "ProductVariant" &&
-    line.gift?.value !== "1",
-);
+    (line) =>
+      line.merchandise?.__typename === "ProductVariant" &&
+      line.gift?.value !== "1",
+  );
 
   if (
     qualifyingLines.some(
       (line) =>
-        line.cost.subtotalAmount.currencyCode !==
-        config.currency,
+        line.cost?.subtotalAmount?.currencyCode !== config.currency ||
+        !Number.isFinite(Number(line.cost?.subtotalAmount?.amount)) ||
+        Number(line.cost.subtotalAmount.amount) < 0,
     )
   ) {
     return empty;

@@ -1,0 +1,66 @@
+{
+  "payload": {
+    "export": "cart-lines-discounts-generate-run",
+    "target": "cart.lines.discounts.generate.run",
+    "input": {
+      "cart": {
+        "lines": [
+          {
+            "id": "gid://shopify/CartLine/1",
+            "quantity": 1,
+            "gift": null,
+            "sellingPlanAllocation": null,
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "id": "gid://shopify/ProductVariant/456"
+            },
+            "cost": {
+              "subtotalAmount": {
+                "amount": "500",
+                "currencyCode": "USD"
+              }
+            }
+          },
+          {
+            "id": "gid://shopify/CartLine/2",
+            "quantity": 1,
+            "gift": {
+              "value": "1"
+            },
+            "sellingPlanAllocation": {
+              "sellingPlan": {
+                "id": "gid://shopify/SellingPlan/1"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "id": "gid://shopify/ProductVariant/123"
+            },
+            "cost": {
+              "subtotalAmount": {
+                "amount": "50",
+                "currencyCode": "USD"
+              }
+            }
+          }
+        ]
+      },
+      "discount": {
+        "metafield": {
+          "jsonValue": {
+            "enabled": true,
+            "giftVariantGid": "gid://shopify/ProductVariant/123",
+            "giftMinimum": "500",
+            "currency": "USD"
+          }
+        },
+        "discountClasses": [
+          "PRODUCT"
+        ]
+      }
+    },
+    "output": {
+      "operations": []
+    }
+  }
+}

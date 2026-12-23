@@ -7,7 +7,10 @@ import {
 } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
+import { callAdmin, checkMutation, ensureGiftValidation, findGiftValidation } from "../gift-validation.server";
 import { useEffect, useRef, useState } from "react";
+
+/* global process */
 
 const displayLocations = [
   ["cart-page", "Cart page"],
@@ -136,7 +139,15 @@ function validate(settings) {
     );
   }
 
-  if (settings.giftEnabled) {
+  if (settings.displayLocation === "cart-drawer" && typeof document !== "undefined") {
+    try {
+      document.querySelector(settings.drawerSelector);
+    } catch {
+      return invalid("drawerSelector", "Enter a valid CSS selector.");
+    }
+  }
+
+  if (settings.enabled && settings.giftEnabled) {
     if (
       !validAmount(settings.giftMinimum) ||
       Number(settings.giftMinimum) <= Number(settings.minimum)
@@ -157,33 +168,6 @@ function validate(settings) {
   }
 
   return null;
-}
-
-async function callAdmin(admin, query, variables = {}) {
-  const response = await admin.graphql(query, { variables });
-  const result = await response.json();
-
-  if (result.errors?.length) {
-    throw new Error(
-      result.errors.map((item) => item.message).join("; "),
-    );
-  }
-
-  return result.data;
-}
-
-function checkMutation(payload) {
-  if (!payload) {
-    throw new Error("Shopify returned an empty response.");
-  }
-
-  if (payload.userErrors?.length) {
-    throw new Error(
-      payload.userErrors.map((item) => item.message).join("; "),
-    );
-  }
-
-  return payload;
 }
 
 async function getSettings(admin) {
@@ -240,6 +224,9 @@ async function resolveGiftDiscountId(admin, id) {
         id
         automaticDiscount {
           __typename
+          ... on DiscountAutomaticApp {
+            appDiscountType { appKey }
+          }
         }
       }
     }`,
@@ -255,7 +242,8 @@ async function resolveGiftDiscountId(admin, id) {
 
   if (
     node?.id !== id ||
-    node.automaticDiscount?.__typename !== "DiscountAutomaticApp"
+    node.automaticDiscount?.__typename !== "DiscountAutomaticApp" ||
+    node.automaticDiscount?.appDiscountType?.appKey !== process.env.SHOPIFY_API_KEY
   ) {
     throw new Error("The saved gift discount does not refer to an app discount.");
   }
@@ -370,11 +358,31 @@ async function configureGiftDiscount(
 
 export async function loader({ request }) {
   const { admin } = await authenticate.admin(request);
-  return getSettings(admin);
+  const data = await getSettings(admin);
+  let giftProtection = "not-required";
+  if (data.settings.enabled && data.settings.giftEnabled) {
+    try {
+      const validation = await findGiftValidation(admin, process.env.SHOPIFY_API_KEY);
+      giftProtection = validation?.enabled ? "active" : "inactive";
+    } catch {
+      // Keep the settings accessible when permissions or the API are unavailable.
+      giftProtection = "unverified";
+    }
+  }
+  return { ...data, giftProtection };
 }
 
 export async function action({ request }) {
   const { admin } = await authenticate.admin(request);
+  try {
+    return await saveSettings(admin, request);
+  } catch (error) {
+    console.error("Shipping settings save failed", error.message);
+    return { error: "Unable to save settings. Please try again in Shopify Admin.", tab: "general" };
+  }
+}
+
+async function saveSettings(admin, request) {
 
   const {
     installationId,
@@ -415,7 +423,7 @@ export async function action({ request }) {
   const error = validate(settings);
   if (error) return error;
 
-  if (settings.giftEnabled) {
+  if (settings.enabled && settings.giftEnabled) {
     const result = await callAdmin(
       admin,
       `query SelectedGiftVariant($id: ID!) {
@@ -476,6 +484,14 @@ export async function action({ request }) {
   }
 
   let discountId = existingGiftDiscountId;
+
+  if (settings.enabled && settings.giftEnabled) {
+    try {
+      await ensureGiftValidation(admin, process.env.SHOPIFY_API_KEY);
+    } catch (error) {
+      return { error: `Checkout gift protection could not be enabled. ${error.message}`, tab: "gift" };
+    }
+  }
 
   try {
     discountId = await configureGiftDiscount(
@@ -613,6 +629,7 @@ const buttonStyle = {
   font: "inherit",
 };
 
+/* eslint-disable react/prop-types -- internal settings form components */
 function Panel({ id, active, children }) {
   const isActive = active === id;
 
@@ -660,8 +677,9 @@ function SettingField({
   );
 }
 
+/* eslint-enable react/prop-types */
 export default function ShippingSettings() {
-  const { settings, currency } = useLoaderData();
+  const { settings, currency, giftProtection } = useLoaderData();
   const result = useActionData();
   const navigation = useNavigation();
 
@@ -739,11 +757,10 @@ export default function ShippingSettings() {
       }
 
       const selected = await window.shopify.resourcePicker({
-        type: "product",
+        type: "variant",
         action: "select",
         multiple: false,
         filter: {
-          variants: true,
           draft: false,
           archived: false,
         },
@@ -752,8 +769,7 @@ export default function ShippingSettings() {
       // Cancelling preserves the previous selection.
       if (!selected?.length) return;
 
-      const product = selected[0];
-      const variant = product.variants?.[0];
+      const variant = selected[0];
 
       if (!variant?.id) {
         throw new Error("Choose a product variant.");
@@ -764,13 +780,12 @@ export default function ShippingSettings() {
         giftVariantGid: variant.id,
         giftVariantId: variant.id.split("/").pop(),
         giftProductTitle:
-          product.title +
-          (variant.title === "Default Title"
-            ? ""
-            : ` — ${variant.title}`),
+          [variant.product?.title, variant.title === "Default Title" ? "" : variant.title]
+            .filter(Boolean).join(" - ") || "Selected variant",
       }));
 
       setDirty(true);
+                    setClientError(null);
     } catch (error) {
       setClientError(
         invalid("giftVariantGid", error.message),
@@ -828,9 +843,16 @@ export default function ShippingSettings() {
     >
       <h1>Free shipping settings</h1>
 
-      <p>
-        Manage shipping, gift selection, appearance, and display location.
-      </p>
+      <p>Manage shipping, gift selection, appearance, and display location.</p>
+      <p>First time setting up? <s-link href="/app/additional">Follow the setup guide.</s-link></p>
+
+      {settings.enabled && settings.giftEnabled && giftProtection !== "active" && (
+        <p role="alert" style={{ color: "#92400e" }}>
+          {giftProtection === "inactive"
+            ? "Free gift checkout protection is not active. Save your existing settings to enable it before testing checkout."
+            : "Checkout gift protection could not be verified. Save settings to retry, and check the app permissions if this continues."}
+        </p>
+      )}
 
       {error && (
         <p role="alert" style={{ color: "#b91c1c" }}>
@@ -918,8 +940,7 @@ export default function ShippingSettings() {
             />
 
             <p>
-              Configure a matching free-shipping rate in Shopify →
-              Settings → Shipping and delivery.
+              Configure a matching free-shipping rate in Shopify Settings, under Shipping and delivery. Checkout determines actual shipping eligibility.
             </p>
           </Panel>
 
@@ -979,6 +1000,10 @@ export default function ShippingSettings() {
 
           <Panel id="gift" active={activeTab}>
             <h2>Free Gift</h2>
+
+            {settings.enabled && settings.giftEnabled && giftProtection === "active" && (
+              <p role="status" style={{ color: "#15803d" }}>Checkout gift protection is active.</p>
+            )}
 
             <label style={fieldStyle}>
               <span>
@@ -1061,10 +1086,7 @@ export default function ShippingSettings() {
               </div>
 
               <p style={{ color: "#64748b", fontSize: 14 }}>
-                Choose an active, stocked product variant published to
-                Online Store. This screen saves gift settings. Cart
-                automation and a Shopify discount must also be connected
-                before the gift is available to customers.
+                Choose an active, stocked product variant published to the Online Store. Saving enables the gift discount and checkout protection. Enable the theme app embed to add gifts automatically.
               </p>
             </div>
 

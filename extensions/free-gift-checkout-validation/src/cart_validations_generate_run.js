@@ -79,8 +79,7 @@ export function cartValidationsGenerateRun(input) {
   const qualifying = lines.filter(
     (line) =>
       line.gift?.value !== "1" &&
-      line.merchandise?.__typename === "ProductVariant" &&
-      line.merchandise.id !== config.giftVariantGid,
+      line.merchandise?.__typename === "ProductVariant",
   );
 
   let subtotal = 0;

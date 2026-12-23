@@ -1,0 +1,49 @@
+{
+  "payload": {
+    "export": "cart-validations-generate-run",
+    "target": "cart.validations.generate.run",
+    "input": {
+      "buyerJourney": {
+        "step": "CART_INTERACTION"
+      },
+      "shop": {
+        "giftConfig": {
+          "jsonValue": {
+            "enabled": true,
+            "giftVariantGid": "gid://shopify/ProductVariant/123",
+            "giftMinimum": "500",
+            "currency": "USD"
+          }
+        }
+      },
+      "cart": {
+        "lines": [
+          {
+            "quantity": 2,
+            "gift": {
+              "value": "1"
+            },
+            "sellingPlanAllocation": null,
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "id": "gid://shopify/ProductVariant/123"
+            },
+            "cost": {
+              "subtotalAmount": {
+                "amount": "100",
+                "currencyCode": "USD"
+              },
+              "totalAmount": {
+                "amount": "0",
+                "currencyCode": "USD"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "output": {
+      "operations": []
+    }
+  }
+}

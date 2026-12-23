@@ -1,4 +1,10 @@
-# Shopify App Template - React Router
+# Free shipping bar — Shopify app
+
+This is the existing Free shipping bar application, built on the Shopify React Router template. It includes merchant shipping-progress settings, a theme app embed, a product discount Function for a conditional free gift, and a checkout validation Function to protect the gift offer. The bar reflects a merchant-configured shipping minimum; it does not create shipping rates.
+
+See [SUBMISSION_CHECKLIST.md](./SUBMISSION_CHECKLIST.md) for the release checks, production configuration and reviewer test steps. Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run test:webhooks` before a release. The framework template documentation below is retained for reference.
+
+## Shopify App Template - React Router
 
 This is a template for building a [Shopify app](https://shopify.dev/docs/apps/getting-started) using [React Router](https://reactrouter.com/). It was forked from the [Shopify Remix app template](https://github.com/Shopify/shopify-app-template-remix) and converted to React Router.
 
