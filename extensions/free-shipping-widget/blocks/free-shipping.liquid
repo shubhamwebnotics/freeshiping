@@ -13,58 +13,50 @@
     data-currency="{{ shop.currency | escape }}"
   >
     <div class="fs-card">
-      <span class="fs-icon" aria-hidden="true">
-        {% if config.iconUrl != blank %}
-          <img
-            src="{{ config.iconUrl | escape }}"
-            alt=""
-            width="48"
-            height="48"
-            decoding="async"
-          >
-        {% else %}
-          &#128666;
-        {% endif %}
-      </span>
-
       <div class="fs-content">
-        <p
-          class="fs-message"
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-        ></p>
-
-        <div
-          class="fs-track"
-          role="progressbar"
-          aria-label="Progress toward free shipping and a free gift"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          aria-valuenow="0"
-        >
-          <span class="fs-fill"></span>
+        <div class="fs-heading">
+          <span class="fs-icon" aria-hidden="true">
+          </span>
+          <p
+            class="fs-message"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          ></p>
         </div>
 
-        <ol
-          class="fs-milestones"
-          aria-label="Reward milestones"
-        >
-          <li data-milestone="start">
-            <span class="fs-dot" aria-hidden="true">1</span>
-            <span>Add products</span>
-          </li>
+        <div class="fs-progress">
+          <div
+            class="fs-track"
+            role="progressbar"
+            aria-label="Progress toward free shipping and a free gift"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <span class="fs-fill"></span>
+          </div>
 
-          <li data-milestone="shipping">
-            <span class="fs-dot" aria-hidden="true">2</span>
-            <span>Free shipping</span>
-          </li>
+          <ol class="fs-milestones" aria-label="Reward milestones" data-has-gift="false">
+            <li data-milestone="start">
+              <span class="fs-dot" aria-hidden="true"></span>
+              <span class="fs-milestone-label">Your cart</span>
+              <span class="fs-milestone-amount"></span>
+            </li>
 
-          <li data-milestone="gift" hidden>
-            <span class="fs-dot" aria-hidden="true">3</span>
-            <span>Free gift</span>
-          </li>
-        </ol>
+            <li data-milestone="shipping">
+              <span class="fs-dot" aria-hidden="true"></span>
+              <span class="fs-milestone-label">Free shipping</span>
+              <span class="fs-milestone-amount"></span>
+            </li>
+
+            <li data-milestone="gift" hidden>
+              <span class="fs-dot" aria-hidden="true"></span>
+              <span class="fs-milestone-label">Free gift</span>
+              <span class="fs-milestone-amount"></span>
+            </li>
+          </ol>
+        </div>
 
         <p
           class="fs-gift-note"

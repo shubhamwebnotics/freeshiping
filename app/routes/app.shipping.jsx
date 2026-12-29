@@ -9,9 +9,13 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { callAdmin, checkMutation, ensureGiftValidation, findGiftValidation } from "../gift-validation.server";
 import { useEffect, useRef, useState } from "react";
+import ShippingBarPreview from "../components/shipping-bar-preview";
+import { previewAccentInk } from "../shipping-preview";
 import {
   CUSTOM_CSS_LIMIT, parseCustomCss, sameSettings,
   createHistory, updateHistory, undoHistory, redoHistory,
+  ICON_SETTINGS, ICON_DEFAULTS, isIconColor, isIconUrl,
+  BAR_STYLES, isBarStyle,
 } from "../shipping-design";
 
 /* global process */
@@ -39,7 +43,8 @@ const defaults = {
   minimum: "100",
   belowMessage: "Add {amount} more to get free shipping!",
   successMessage: "You got free shipping!",
-  iconUrl: "",
+  ...ICON_DEFAULTS,
+  barStyle: "icons",
   background: "#ffffff",
   textColor: "#172554",
   barColor: "#16a34a",
@@ -60,7 +65,8 @@ const fieldTabs = {
   minimum: "general",
   belowMessage: "design",
   successMessage: "design",
-  iconUrl: "design",
+  ...Object.fromEntries(Object.keys(ICON_DEFAULTS).map((key) => [key, "design"])),
+  barStyle: "design",
   background: "design",
   textColor: "design",
   barColor: "design",
@@ -77,6 +83,9 @@ function invalid(field, error) {
 }
 
 function validate(settings) {
+  if (!isBarStyle(settings.barStyle)) {
+    return invalid("barStyle", "Choose a valid shipping bar style.");
+  }
   if (!["container", "full-width"].includes(settings.layoutWidth)) {
     return invalid("layoutWidth", "Choose a valid layout width.");
   }
@@ -111,13 +120,12 @@ function validate(settings) {
     );
   }
 
-  if (settings.iconUrl.trim()) {
-    try {
-      if (new URL(settings.iconUrl.trim()).protocol !== "https:") {
-        throw new Error();
-      }
-    } catch {
-      return invalid("iconUrl", "Use a valid HTTPS image or GIF URL.");
+  for (const { label, urlKey, colorKey } of ICON_SETTINGS) {
+    if (!isIconUrl(settings[urlKey])) {
+      return invalid(urlKey, `${label}: use a valid HTTPS image or GIF URL (up to 2048 characters).`);
+    }
+    if (!isIconColor(settings[colorKey])) {
+      return invalid(colorKey, `${label}: choose a valid color or use the theme color.`);
     }
   }
 
@@ -414,7 +422,8 @@ async function saveSettings(admin, request) {
     "minimum",
     "belowMessage",
     "successMessage",
-    "iconUrl",
+    ...Object.keys(ICON_DEFAULTS),
+    "barStyle",
     "background",
     "textColor",
     "barColor",
@@ -697,6 +706,71 @@ function SettingField({
   );
 }
 
+const previewPaths = {
+  start: ["M3 3h2l2.4 12.2a2 2 0 0 0 2 1.6h8.8a2 2 0 0 0 1.9-1.4L22 7H6", "M10 21a1 1 0 1 0 0-2 1 1 0 0 0 0 2M18 21a1 1 0 1 0 0-2 1 1 0 0 0 0 2"],
+  shipping: ["M3 5h12v12H3zM15 9h4l3 4v4h-7", "M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4M18 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4"],
+  gift: ["M3 8h18v4H3zM5 12v9h14v-9M12 8v13", "M12 8H8.5A2.5 2.5 0 1 1 11 5.5L12 8Zm0 0h3.5A2.5 2.5 0 1 0 13 5.5L12 8Z"],
+};
+
+function IconPreview({ type, url, color, background, marker, accent, textColor }) {
+  const [status, setStatus] = useState("pending");
+  const custom = !!url && isIconUrl(url);
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+      <span style={{ width: 48, height: 48, flex: "0 0 48px", display: "grid", placeItems: "center", borderRadius: 12, border: "1px solid #d8dce3", color, background }}>
+        {(!custom || status !== "loaded") && (marker ? (
+          <svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="none">
+            <circle cx="16" cy="16" r="14" strokeWidth="2.5" stroke={marker === "gift" ? `color-mix(in srgb, ${textColor} 23%, ${background})` : accent} fill={marker === "start" ? accent : background} />
+            {marker === "start" ? <path d="M9 16l4.5 5L23 11" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /> : <circle cx="16" cy="16" r="4.5" fill={color} />}
+          </svg>
+        ) : (
+          <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            {previewPaths[type].map((path) => <path key={path} d={path} />)}
+          </svg>
+        ))}
+        {custom && status !== "failed" && (
+          <img src={url} alt="" referrerPolicy="no-referrer" decoding="async" onLoad={() => setStatus("loaded")} onError={() => setStatus("failed")} style={{ display: status === "loaded" ? "block" : "none", width: 36, height: 36, objectFit: "contain" }} />
+        )}
+      </span>
+      <small aria-live="polite" style={{ color: status === "failed" ? "#b42318" : "inherit", overflowWrap: "anywhere" }}>
+        {status === "failed" ? "Image unavailable — using default icon" : custom ? (status === "loaded" ? "Custom image" : "Loading image…") : "Default icon"}
+      </small>
+    </div>
+  );
+}
+
+function IconSettingsCard({ definition, draft, changeDraft }) {
+  const { label, type, urlKey, colorKey } = definition;
+  const url = draft[urlKey] || "";
+  const bold = draft.barStyle === "bold";
+  const marker = bold && urlKey !== "iconUrl" ? type : null;
+  const themeColor = marker === "start" ? previewAccentInk(draft.barColor) : marker === "shipping" ? draft.barColor : draft.textColor;
+  const color = draft[colorKey] || themeColor;
+  const previewColor = draft[colorKey] || (marker === "gift" ? `color-mix(in srgb, ${draft.textColor} 23%, ${draft.background})` : bold && !marker ? `color-mix(in srgb, ${draft.barColor} 76%, ${draft.textColor})` : themeColor);
+  const resetStyle = { background: "transparent", border: 0, padding: 0, color: "#172554", cursor: "pointer", font: "inherit", textDecoration: "underline", textAlign: "left" };
+  return (
+    <div style={{ display: "grid", gap: 12, minWidth: 0, padding: 16, border: "1px solid #d8dce3", borderRadius: 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <strong>{label}</strong>
+        {(url || draft[colorKey]) && <button type="button" style={resetStyle} onClick={() => changeDraft({ [urlKey]: "", [colorKey]: "" })}>Reset icon</button>}
+      </div>
+      <IconPreview key={url} type={type} url={url} color={previewColor} background={draft.background} marker={marker} accent={draft.barColor} textColor={draft.textColor} />
+      <label style={{ display: "grid", gap: 6 }}>
+        GIF or image URL
+        <input type="text" inputMode="url" name={urlKey} value={url} onChange={(event) => changeDraft({ [urlKey]: event.target.value })} maxLength={2048} placeholder="https://cdn.shopify.com/..." style={inputStyle} />
+      </label>
+      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <input type="color" aria-label={`${label} color`} value={color} onChange={(event) => changeDraft({ [colorKey]: event.target.value })} style={{ width: 42, height: 34 }} />
+          <span>Icon color</span>
+        </label>
+        <input type="hidden" name={colorKey} value={draft[colorKey] || ""} />
+        {draft[colorKey] ? <button type="button" style={resetStyle} onClick={() => changeDraft({ [colorKey]: "" })}>Use theme color</button> : <small>Theme color</small>}
+      </div>
+    </div>
+  );
+}
+
 /* eslint-enable react/prop-types */
 export default function ShippingSettings() {
   const { settings, currency, giftProtection } = useLoaderData();
@@ -966,6 +1040,20 @@ export default function ShippingSettings() {
           <Panel id="design" active={activeTab}>
             <h2>Content & Design</h2>
 
+            <fieldset style={{ border: 0, padding: 0, margin: "0 0 20px", minWidth: 0 }}>
+              <legend style={{ fontWeight: 650, marginBottom: 10 }}>Shipping bar style</legend>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: 10 }}>
+                {BAR_STYLES.map(({ value, label, description }) => (
+                  <label key={value} htmlFor={`fs-bar-style-${value}`} aria-label={label} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: 12, border: `1px solid ${draft.barStyle === value ? "#172554" : "#d8dce3"}`, borderRadius: 9, background: draft.barStyle === value ? "#f4f6fc" : "white", cursor: "pointer" }}>
+                    <input id={`fs-bar-style-${value}`} type="radio" name="barStyle" value={value} checked={draft.barStyle === value} onChange={change} style={{ marginTop: 3, accentColor: "#172554" }} />
+                    <span style={{ display: "grid", gap: 4 }}><strong>{label}</strong><small>{description}</small></span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <ShippingBarPreview draft={draft} currency={currency} />
+
             <SettingField
               {...fieldProps}
               name="belowMessage"
@@ -979,15 +1067,6 @@ export default function ShippingSettings() {
               name="successMessage"
               label="Success message"
               maxLength={250}
-            />
-
-            <SettingField
-              {...fieldProps}
-              name="iconUrl"
-              label="GIF or image URL"
-              type="url"
-              placeholder="https://cdn.shopify.com/..."
-              hint="Leave empty for the default truck icon."
             />
 
             <div
@@ -1015,6 +1094,16 @@ export default function ShippingSettings() {
                 </label>
               ))}
             </div>
+            <section style={{ borderTop: "1px solid #ddd", paddingTop: 20, marginBottom: 24 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                <h3 style={{ margin: 0 }}>Icon customization</h3>
+                <button type="button" onClick={() => document.getElementById("shipping-live-preview")?.scrollIntoView({ block: "start" })} style={{ ...buttonStyle, padding: "6px 12px", color: "#172554", background: "white", border: "1px solid #cbd5e1" }}>View live preview</button>
+              </div>
+              <p style={{ margin: "0 0 16px" }}>Upload a GIF, PNG or SVG in Shopify Content → Files and paste its HTTPS URL. Leave the URL empty for the default icon or milestone marker. Custom images keep their original colors; the color picker applies to built-in icons and check/dot markers.</p>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: 12 }}>
+                {ICON_SETTINGS.map((definition) => <IconSettingsCard key={definition.urlKey} definition={definition} draft={draft} changeDraft={changeDraft} />)}
+              </div>
+            </section>
             <div style={{ borderTop: "1px solid #ddd", paddingTop: 20 }}>
               <h3>Custom style (CSS)</h3>
               <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 14 }}>

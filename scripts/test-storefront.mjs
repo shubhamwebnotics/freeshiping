@@ -4,7 +4,10 @@ import vm from "node:vm";
 import test from "node:test";
 import {
   parseCustomCss, createHistory, updateHistory, undoHistory, redoHistory, sameSettings,
+  ICON_SETTINGS, ICON_DEFAULTS, isIconColor, isIconUrl,
+  BAR_STYLES, isBarStyle,
 } from "../app/shipping-design.js";
+import { previewCart, previewAccentInk, previewStyles } from "../app/shipping-preview.js";
 
 const source = fs.readFileSync("extensions/free-shipping-widget/assets/free-shipping.js", "utf8");
 function createWidget(overrides = {}) {
@@ -18,6 +21,144 @@ function createWidget(overrides = {}) {
   });
   return new Widget();
 }
+
+test("shipping bar styles are selectable, reversible and safe for old settings", () => {
+  assert.deepEqual(BAR_STYLES.map(({ value }) => value), ["icons", "bold"]);
+  assert.equal(isBarStyle("icons"), true);
+  assert.equal(isBarStyle("bold"), true);
+  assert.equal(isBarStyle("unknown"), false);
+  assert.equal(isBarStyle(""), false);
+  let history = createHistory({ barStyle: "icons" });
+  history = updateHistory(history, { barStyle: "bold" });
+  assert.equal(history.present.barStyle, "bold");
+  assert.equal(undoHistory(history).present.barStyle, "icons");
+  assert.equal(redoHistory(undoHistory(history)).present.barStyle, "bold");
+
+  const widget = createWidget();
+  const list = { dataset: {}, querySelectorAll: () => [] };
+  const content = { querySelector: (selector) => selector === ".fs-icon" ? null : {} };
+  widget.dataset = {};
+  widget.querySelector = (selector) => selector === ".fs-content" ? content : selector === ".fs-milestones" ? list : {};
+  for (const [config, expected] of [[{}, "icons"], [{ barStyle: "bold" }, "bold"], [{ barStyle: "unknown" }, "icons"]]) {
+    widget.config = config;
+    widget.setupUI();
+    assert.equal(widget.dataset.barStyle, expected);
+  }
+});
+
+test("cart, shipping and gift milestones have distinct persistent icons", () => {
+  const createElementNS = (namespace, name) => ({
+    namespace, name, attributes: {}, children: [],
+    setAttribute(key, value) { this.attributes[key] = value; },
+    append(child) { this.children.push(child); },
+  });
+  const widget = createWidget({ document: { createElementNS } });
+  const designs = new Set();
+  for (const name of ["start", "shipping", "gift"]) {
+    const dot = {
+      children: [],
+      querySelector: () => dot.children[0],
+      replaceChildren(child) { this.children = [child]; },
+    };
+    widget.ensureMilestoneIcon(dot, name);
+    widget.ensureMilestoneIcon(dot, name);
+    assert.equal(dot.children.length, 1);
+    const [icon] = dot.children;
+    assert.equal(icon.name, "svg");
+    assert.equal(icon.attributes["aria-hidden"], "true");
+    assert.equal(icon.attributes.stroke, "currentColor");
+    assert.equal(icon.children.length, 2);
+    designs.add(icon.children.map((path) => path.attributes.d).join(""));
+  }
+  assert.equal(designs.size, 3);
+});
+
+test("four independent icon settings validate and participate in undo, redo and reset", () => {
+  assert.equal(ICON_SETTINGS.length, 4);
+  assert.equal(Object.keys(ICON_DEFAULTS).length, 8);
+  assert.ok(Object.values(ICON_DEFAULTS).every((value) => value === ""));
+  for (const url of ["", "https://cdn.shopify.com/files/truck.gif?v=1", "https://example.com/cart.svg"]) assert.equal(isIconUrl(url), true);
+  for (const url of ["javascript:alert(1)", "data:image/png;base64,abc", "http://example.com/a.gif", "https://", "https://user:pass@example.com/a.png", "https://example.com/" + "a".repeat(2048)]) assert.equal(isIconUrl(url), false);
+  for (const color of ["", "#16a34a", "#AABBCC"]) assert.equal(isIconColor(color), true);
+  for (const color of ["red", "#abc", "url(x)", "#12345678", null]) assert.equal(isIconColor(color), false);
+  let history = createHistory(ICON_DEFAULTS);
+  for (const { urlKey, colorKey } of ICON_SETTINGS) {
+    history = updateHistory(history, { [urlKey]: `https://example.com/${urlKey}.gif`, [colorKey]: "#123456" });
+  }
+  const allCustomized = history.present;
+  history = updateHistory(history, { giftIconUrl: "", giftIconColor: "" });
+  assert.equal(history.present.giftIconUrl, "");
+  assert.equal(history.present.cartIconColor, "#123456");
+  history = undoHistory(history);
+  assert.deepEqual(history.present, allCustomized);
+  history = redoHistory(history);
+  assert.equal(history.present.giftIconColor, "");
+});
+
+test("preview simulates all reward states without real cart or gift configuration", () => {
+  const draft = { minimum: "250", giftMinimum: "500", enabled: false, giftEnabled: false };
+  const empty = previewCart(draft, "empty", true, "USD");
+  assert.equal(empty.cart.items.length, 0);
+  assert.equal(empty.subtotal, 0);
+  const shopping = previewCart(draft, "shopping", true, "USD");
+  assert.equal(shopping.subtotal, 15000);
+  assert.equal(shopping.cart.items[0].original_line_price, 15000);
+  assert.equal(previewCart(draft, "shipping", true, "USD").subtotal, 25000);
+  const gift = previewCart(draft, "gift", true, "USD");
+  assert.equal(gift.subtotal, 50000);
+  assert.equal(gift.cart.items[1].properties._free_shipping_gift, "1");
+  assert.equal(gift.cart.items[1].final_line_price, 0);
+  assert.equal(previewCart(draft, "gift", false, "USD").cart.items.length, 1);
+  assert.equal(previewCart({ minimum: "invalid", giftMinimum: "50" }, "gift", true, "USD").giftMinimum, 20000);
+  assert.equal(draft.giftEnabled, false);
+});
+
+test("preview validates custom CSS and matches storefront accent contrast", () => {
+  assert.equal(previewAccentInk("#ffffff"), "#000000");
+  assert.equal(previewAccentInk("#172554"), "#ffffff");
+  assert.deepEqual(previewStyles({ customCssEnabled: false, customCss: ".fs-card { color: red; }" }), { rules: [], error: "" });
+  assert.equal(previewStyles({ customCssEnabled: true, customCss: ".fs-card { color: #123456; }" }).rules.length, 1);
+  const invalid = previewStyles({ customCssEnabled: true, customCss: "body { color: red; }" });
+  assert.equal(invalid.rules.length, 0);
+  assert.ok(invalid.error);
+});
+
+test("custom images and colors keep a built-in icon until load, and restore it on failure", () => {
+  const image = {
+    complete: false, naturalWidth: 0, hidden: true,
+    getAttribute(name) { return this[name] ?? null; },
+    remove() { this.parent.image = null; },
+  };
+  const widget = createWidget({ document: { createElement: (tag) => { assert.equal(tag, "img"); return image; } } });
+  const properties = new Map();
+  const classes = new Set();
+  const container = {
+    image: null, defaultIcon: true,
+    style: { setProperty: (key, value) => properties.set(key, value), removeProperty: (key) => properties.delete(key) },
+    classList: { toggle: (key, ready) => ready ? classes.add(key) : classes.delete(key), remove: (key) => classes.delete(key) },
+    querySelector: () => container.image,
+    append(node) { this.image = node; node.parent = this; },
+  };
+  const types = [];
+  widget.ensureMilestoneIcon = (target, type) => { assert.equal(target, container); types.push(type); };
+  widget.configureIcon(container, "shipping", "https://example.com/truck.gif", "#e11d48");
+  assert.equal(image.src, "https://example.com/truck.gif");
+  assert.equal(image.hidden, true);
+  assert.equal(properties.get("--fs-icon-color"), "#e11d48");
+  assert.equal(classes.has("fs-custom-icon-ready"), false);
+  assert.equal(image.referrerPolicy, "no-referrer");
+  image.onload();
+  assert.equal(image.hidden, false);
+  assert.equal(classes.has("fs-custom-icon-ready"), true);
+  image.onerror();
+  assert.equal(image.hidden, true);
+  assert.equal(classes.has("fs-custom-icon-ready"), false);
+  widget.configureIcon(container, "shipping", "javascript:alert(1)", "invalid");
+  assert.equal(container.image, null);
+  assert.equal(properties.has("--fs-icon-color"), false);
+  assert.equal(container.defaultIcon, true);
+  assert.deepEqual(types, ["shipping", "shipping"]);
+});
 
 test("custom CSS compiles supported widget selectors and appearance properties", () => {
   assert.deepEqual(parseCustomCss("/* example */ .fs-card,.fs-message { color: #123456; } .fs-track { height: 12px; }"), [
@@ -62,7 +203,7 @@ test("the cart drawer mirror receives the styled widget card", () => {
   const body = {};
   const drawer = { prepend: (node) => { node.parentElement = drawer; } };
   const mirror = { setAttribute() {}, dataset: {}, style: {},
-    replaceChildren(card) { this.card = card; } };
+    replaceChildren(card) { this.card = card; }, querySelectorAll: () => [] };
   const widget = createWidget({ document: {
     body, querySelector: () => drawer, createElement: () => mirror,
   } });
@@ -74,7 +215,7 @@ test("the cart drawer mirror receives the styled widget card", () => {
   };
   Object.assign(widget, {
     started: true, isConnected: true, hasValidCart: true,
-    location: "cart-drawer", dataset: { layoutWidth: "container" }, style: {},
+    location: "cart-drawer", dataset: { layoutWidth: "container", barStyle: "bold" }, style: {},
     wrapper: { parentElement: body, contains: () => false },
     observer: { disconnect() {}, observe() {} }, card,
     querySelectorAll: () => [card],
@@ -84,6 +225,10 @@ test("the cart drawer mirror receives the styled widget card", () => {
   widget.place();
   assert.equal(mirror.card.style.padding, "12px");
   assert.equal(mirror.hidden, false);
+  assert.equal(mirror.dataset.barStyle, "bold");
+  widget.dataset.barStyle = "icons";
+  widget.place();
+  assert.equal(mirror.dataset.barStyle, "icons");
 });
 
 test("settings undo and redo restore complete changes across tabs", () => {
@@ -109,6 +254,67 @@ test("settings undo and redo restore complete changes across tabs", () => {
 });
 const ordinary = { key: "paid", variant_id: 456, quantity: 1, original_line_price: 50000, final_line_price: 50000 };
 const promotional = { key: "gift", variant_id: 123, quantity: 1, properties: { _free_shipping_gift: "1" }, original_line_price: 5000, final_line_price: 0 };
+
+function progressScenario({ amount = 14500, giftEnabled = true, gift = false } = {}) {
+  const widget = createWidget({ document: { documentElement: { lang: "en-US" } } });
+  const points = Object.fromEntries(["start", "shipping", "gift"].map((name) => {
+    const classes = new Set(), attributes = {}, dot = { textContent: name + "-icon" }, displayAmount = { textContent: "" };
+    return [name, {
+      classes, attributes, dot, displayAmount,
+      classList: { toggle: (key, enabled) => enabled ? classes.add(key) : classes.delete(key) },
+      querySelector: (selector) => selector === ".fs-dot" ? dot : displayAmount,
+      setAttribute: (key, value) => { attributes[key] = value; },
+      removeAttribute: (key) => { delete attributes[key]; },
+    }];
+  }));
+  const list = { dataset: {} };
+  const attributes = {};
+  Object.assign(widget, {
+    giftEnabled, minimum: 25000, giftMinimum: 50000,
+    config: { giftVariantId: "123" },
+    message: { textContent: "" }, fill: { style: {} },
+    track: { setAttribute: (key, value) => { attributes[key] = value; } },
+    querySelector: (selector) => selector === ".fs-milestones" ? list :
+      points[selector.match(/data-milestone="([^"]+)"/)?.[1]] || null,
+    celebrate() {}, place() {},
+  });
+  const items = amount ? [{ ...ordinary, original_line_price: amount, final_line_price: amount }] : [];
+  if (gift) items.push(promotional);
+  widget.renderCart({ total_price: amount, currency: "USD", items });
+  return { widget, points, list, attributes };
+}
+
+test("reward rail shows accurate current subtotal and threshold amounts", () => {
+  const { widget, points, list, attributes } = progressScenario();
+  assert.equal(widget.message.textContent, "Add $105.00 more to get free shipping!");
+  assert.ok(Math.abs(parseFloat(widget.fill.style.width) - 29) < 0.0001);
+  assert.equal(attributes["aria-valuenow"], "29");
+  assert.equal(list.dataset.hasGift, "true");
+  assert.equal(points.start.displayAmount.textContent, "$145.00");
+  assert.equal(points.shipping.displayAmount.textContent, "$250.00");
+  assert.equal(points.gift.displayAmount.textContent, "$500.00");
+  assert.ok(points.start.classes.has("fs-complete"));
+  assert.ok(points.shipping.classes.has("fs-current"));
+  assert.equal(points.shipping.attributes["aria-current"], "step");
+});
+
+test("shipping-only and unlocked reward layouts display the correct milestone states", () => {
+  const shippingOnly = progressScenario({ giftEnabled: false });
+  assert.equal(shippingOnly.list.dataset.hasGift, "false");
+  assert.equal(shippingOnly.points.gift.hidden, true);
+  assert.equal(shippingOnly.points.gift.displayAmount.textContent, "");
+  assert.equal(shippingOnly.attributes["aria-valuenow"], "58");
+  const shipping = progressScenario({ amount: 25000 });
+  assert.equal(shipping.widget.fill.style.width, "50%");
+  assert.ok(shipping.points.shipping.classes.has("fs-complete"));
+  assert.ok(shipping.points.gift.classes.has("fs-current"));
+  const unlocked = progressScenario({ amount: 50000, gift: true });
+  assert.equal(unlocked.widget.fill.style.width, "100%");
+  assert.ok(unlocked.points.gift.classes.has("fs-complete"));
+  assert.equal(unlocked.points.gift.dot.textContent, "gift-icon");
+  assert.equal(unlocked.points.gift.attributes["aria-current"], undefined);
+});
+
 function scenario(items, { enabled = true, currency = "USD", paidGift = false } = {}) {
   const widget = createWidget();
   widget.giftEnabled = enabled;

@@ -1,22 +1,25 @@
-/* Hidden widget and hidden reward elements */
+/* Reward widget — all styles remain scoped to the app. */
 free-shipping-widget[hidden],
 free-shipping-widget .fs-milestones li[hidden],
-free-shipping-widget .fs-gift-note[hidden] {
+free-shipping-widget .fs-gift-note[hidden],
+free-shipping-widget .fs-custom-icon[hidden] {
   display: none !important;
 }
 
-/* Default: normal page flow */
 free-shipping-widget {
+  --fs-dot-size: 34px;
   display: block;
   position: static;
   inset: auto;
   transform: none;
   width: 100%;
-  max-width: none;
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
   z-index: auto;
   box-sizing: border-box;
-  font-family: system-ui, sans-serif;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  container-type: inline-size;
 }
 
 free-shipping-widget *,
@@ -25,171 +28,405 @@ free-shipping-widget *::after {
   box-sizing: border-box;
 }
 
-/* Card */
 free-shipping-widget .fs-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 18px;
-  border: 1px solid #00000014;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 16px 24px 18px;
+  border: 1px solid #00000012;
+  border-color: color-mix(in srgb, var(--fs-text, #172554) 11%, var(--fs-background, #fff));
   border-radius: 16px;
-  background: var(--fs-background, #ffffff);
+  background: var(--fs-background, #fff);
   color: var(--fs-text, #172554);
-  box-shadow: 0 8px 32px #00000024;
+  box-shadow: 0 4px 18px #0000000d;
 }
 
-/* GIF / image / default icon */
+/* Keep wide header bars readable without stretching the reward rail. */
+free-shipping-widget .fs-content {
+  width: 100%;
+  min-width: 0;
+  max-width: 1040px;
+  margin: 0 auto;
+}
+
+free-shipping-widget .fs-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 15px;
+}
+
 free-shipping-widget .fs-icon {
-  display: block;
-  flex: 0 0 48px;
-  width: 48px;
-  font-size: 36px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 5px;
+  border-radius: 12px;
+  background: #f4f5f7;
+  background: color-mix(in srgb, var(--fs-bar, #16a34a) 11%, var(--fs-background, #fff));
+  font-size: 26px;
   line-height: 1;
   text-align: center;
 }
 
 free-shipping-widget .fs-icon img {
   display: block;
-  width: 48px;
-  height: 48px;
+  width: 100%;
+  height: 100%;
   max-width: 100%;
   object-fit: contain;
 }
 
-/* Content */
-free-shipping-widget .fs-content {
-  flex: 1;
-  min-width: 0;
+free-shipping-widget .fs-icon > .fs-milestone-icon {
+  width: 26px;
+  height: 26px;
 }
 
 free-shipping-widget .fs-message {
-  margin: 0 0 24px;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   color: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.5;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.45;
+  letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
 
-/* Progress bar */
+/* The progress rail and milestone dots share the same grid. The first and
+   last dot centers align with the rail endpoints; shipping is at 50% when
+   the gift reward is enabled, and at 100% otherwise. */
+free-shipping-widget .fs-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+  min-width: 0;
+}
+
 free-shipping-widget .fs-track {
-    width: 100%;
-    height: 9px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: #e5e7eb;
-    position: absolute;
-    top: 60px;
-    z-index: 0;
+  grid-area: 1 / 1;
+  align-self: start;
+  height: 8px;
+  max-width: calc(100% - var(--fs-dot-size));
+  margin: calc(var(--fs-dot-size) / 2) calc(var(--fs-dot-size) / 2) 0;
+  transform: translateY(-50%);
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e5e7eb;
+  background: color-mix(in srgb, var(--fs-text, #172554) 12%, var(--fs-background, #fff));
 }
 
 free-shipping-widget .fs-fill {
   display: block;
   width: 0;
+  max-width: 100%;
   height: 100%;
   border-radius: inherit;
   background: var(--fs-bar, #16a34a);
-  transition: width 250ms ease;
+  transition: width 280ms ease;
 }
 
-/* Three reward milestones */
 free-shipping-widget .fs-milestones {
-    list-style: none;
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 0;
-    margin: 12px 0 0;
-    font-size: 11px;
-    line-height: 1.4;
-    z-index: 2;
-    position: relative;
+  grid-area: 1 / 1;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: inherit;
+  text-align: center;
+}
+
+free-shipping-widget .fs-milestones[data-has-gift="false"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 free-shipping-widget .fs-milestones li {
   display: flex;
-  flex: 1;
   min-width: 0;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 0;
+  gap: 3px;
   margin: 0;
+  padding: 0;
+  line-height: 1.3;
   text-align: center;
   overflow-wrap: anywhere;
 }
 
-/* Milestone number / check icon */
+free-shipping-widget .fs-milestones li:first-child {
+  align-items: flex-start;
+  text-align: start;
+}
+
+free-shipping-widget .fs-milestones li:last-child,
+free-shipping-widget .fs-milestones[data-has-gift="false"] li[data-milestone="shipping"] {
+  align-items: flex-end;
+  text-align: end;
+}
+
 free-shipping-widget .fs-dot {
+  position: relative;
   display: grid;
   place-items: center;
-  flex-shrink: 0;
-  width: 24px;
-  height: 24px;
-  border: 1px solid currentColor;
+  flex: none;
+  width: var(--fs-dot-size);
+  height: var(--fs-dot-size);
+  margin: 0 0 4px;
+  border: 2px solid #d4d8df;
+  border-color: color-mix(in srgb, var(--fs-text, #172554) 24%, var(--fs-background, #fff));
   border-radius: 50%;
-  background: transparent;
+  background: var(--fs-background, #fff);
   color: inherit;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 750;
   line-height: 1;
-  background-color: #fff;
 }
 
-/* Completed milestone */
+free-shipping-widget .fs-milestone-icon {
+  display: block;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--fs-icon-color, currentColor);
+}
+
+free-shipping-widget .fs-dot > .fs-custom-icon {
+  display: block;
+  width: 22px;
+  height: 22px;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+free-shipping-widget .fs-custom-icon-ready > .fs-milestone-icon {
+  display: none;
+}
+
 free-shipping-widget .fs-complete .fs-dot {
-  border-color: transparent;
+  border-color: var(--fs-bar, #16a34a);
   background: var(--fs-bar, #16a34a);
-  color: #ffffff;
+  color: var(--fs-on-accent, #111827);
 }
 
-/* Gift availability / discount notice */
+free-shipping-widget .fs-current .fs-dot {
+  border-color: var(--fs-bar, #16a34a);
+  color: var(--fs-text, #172554);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--fs-bar, #16a34a) 19%, transparent);
+}
+
+free-shipping-widget .fs-complete .fs-dot::after,
+free-shipping-widget .fs-error .fs-dot::after {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--fs-background, #fff);
+  border-radius: 50%;
+  background: var(--fs-text, #172554);
+  color: var(--fs-background, #fff);
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 1;
+  content: "\2713";
+}
+
+free-shipping-widget .fs-error .fs-dot::after {
+  content: "!";
+}
+
+free-shipping-widget .fs-milestone-label {
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+free-shipping-widget .fs-milestone-amount {
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+
 free-shipping-widget .fs-gift-note {
-  margin: 10px 0 0;
+  margin: 13px 0 0;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fs-text, #172554) 7%, var(--fs-background, #fff));
   color: inherit;
   font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
-/* Cart page */
-free-shipping-widget[data-location="cart-page"] {
-  width: min(680px, calc(100% - 32px));
-  margin: 20px auto;
+/* Bold milestone style: the larger circular markers and thick rounded rail
+   are independent of the location, which keeps cart drawers usable as well. */
+free-shipping-widget[data-bar-style="bold"] .fs-card {
+  padding: 20px 22px 22px;
+  border-radius: 20px;
 }
 
-/* Cart drawer, including the JavaScript-created mirror */
+free-shipping-widget[data-bar-style="bold"] .fs-heading {
+  margin-bottom: 22px;
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-icon {
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--fs-bar, #16a34a) 12%, var(--fs-background, #fff));
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-icon > .fs-milestone-icon {
+  color: var(--fs-icon-color, color-mix(in srgb, var(--fs-bar, #16a34a) 76%, var(--fs-text, #172554)));
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-message {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-progress {
+  --fs-dot-size: 56px;
+  --fs-bold-dot-border: 4px;
+  --fs-bold-inner-dot: 15px;
+  --fs-bold-check-width: 15px;
+  --fs-bold-check-height: 26px;
+  --fs-bold-check-stroke: 5px;
+  --fs-bold-image-size: 32px;
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-track {
+  height: 19px;
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-dot {
+  margin-bottom: 13px;
+  border-width: var(--fs-bold-dot-border);
+  border-color: color-mix(in srgb, var(--fs-text, #172554) 23%, var(--fs-background, #fff));
+  background: var(--fs-background, #fff);
+  box-shadow: none;
+}
+
+/* The compact icon style still uses the cart/truck/gift SVGs. Bold uses a
+   check/dot by default, and an uploaded icon replaces that mark if loaded. */
+free-shipping-widget[data-bar-style="bold"] .fs-dot > .fs-milestone-icon {
+  display: none;
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-dot::before {
+  content: "";
+  width: var(--fs-bold-inner-dot);
+  height: var(--fs-bold-inner-dot);
+  border-radius: 50%;
+  background: var(--fs-icon-color, color-mix(in srgb, var(--fs-text, #172554) 23%, var(--fs-background, #fff)));
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-current .fs-dot {
+  border-color: var(--fs-bar, #16a34a);
+  box-shadow: none;
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-current .fs-dot::before {
+  background: var(--fs-icon-color, var(--fs-bar, #16a34a));
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-complete .fs-dot {
+  background: var(--fs-bar, #16a34a);
+  border-color: var(--fs-bar, #16a34a);
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-complete .fs-dot::before {
+  width: var(--fs-bold-check-width);
+  height: var(--fs-bold-check-height);
+  border: solid var(--fs-icon-color, var(--fs-on-accent, #172554));
+  border-width: 0 var(--fs-bold-check-stroke) var(--fs-bold-check-stroke) 0;
+  border-radius: 2px;
+  background: transparent;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-complete:not(.fs-error) .fs-dot:not(.fs-custom-icon-ready)::after {
+  display: none;
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-dot.fs-custom-icon-ready::before {
+  display: none;
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-dot > .fs-custom-icon {
+  width: var(--fs-bold-image-size);
+  height: var(--fs-bold-image-size);
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-milestone-label {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+free-shipping-widget[data-bar-style="bold"] .fs-milestone-amount {
+  font-size: 14px;
+  font-weight: 450;
+}
+
+/* Position and layout settings remain independent from the card styling. */
+free-shipping-widget[data-location="cart-page"] {
+  width: calc(100% - 32px);
+  max-width: 1200px;
+  margin: 16px auto;
+}
+
 free-shipping-widget[data-location="cart-drawer"] {
-  position: static;
-  inset: auto;
-  transform: none;
   width: auto;
   margin: 12px;
 }
 
-/* Header / footer: scroll with the page */
 free-shipping-widget[data-location="header-top"],
 free-shipping-widget[data-location="footer-bottom"] {
   position: static !important;
   inset: auto !important;
   transform: none !important;
   width: 100%;
-  max-width: none;
   margin: 0;
   z-index: auto;
 }
 
-free-shipping-widget[data-location="header-top"] .fs-card,
-free-shipping-widget[data-location="footer-bottom"] .fs-card {
+free-shipping-widget[data-layout-width="container"]:is(
+  [data-location="cart-page"], [data-location="header-top"], [data-location="footer-bottom"]
+) {
+  width: calc(100% - 32px);
+  max-width: 1200px;
+  margin: 16px auto;
+}
+
+free-shipping-widget[data-layout-width="full-width"]:is(
+  [data-location="cart-page"], [data-location="header-top"], [data-location="footer-bottom"], [data-location="cart-drawer"]
+) {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+}
+
+free-shipping-widget[data-layout-width="full-width"] .fs-card {
   border-radius: 0;
   box-shadow: none;
 }
 
-/* Only corner layouts are fixed */
-free-shipping-widget[data-location="left-top"],
-free-shipping-widget[data-location="left-bottom"],
-free-shipping-widget[data-location="right-top"],
-free-shipping-widget[data-location="right-bottom"] {
+free-shipping-widget:is(
+  [data-location="left-top"], [data-location="left-bottom"],
+  [data-location="right-top"], [data-location="right-bottom"]
+) {
   position: fixed;
   inset: auto;
   transform: none;
@@ -198,27 +435,58 @@ free-shipping-widget[data-location="right-bottom"] {
   z-index: 1000;
 }
 
-free-shipping-widget[data-location="left-top"] {
-  top: 20px;
-  left: 16px;
+free-shipping-widget[data-location="left-top"] { top: 20px; left: 16px; }
+free-shipping-widget[data-location="left-bottom"] { bottom: 20px; left: 16px; }
+free-shipping-widget[data-location="right-top"] { top: 20px; right: 16px; }
+free-shipping-widget[data-location="right-bottom"] { bottom: 20px; right: 16px; }
+
+free-shipping-widget[data-layout-width="full-width"]:is(
+  [data-location="left-top"], [data-location="left-bottom"],
+  [data-location="right-top"], [data-location="right-bottom"]
+) {
+  width: 100%;
+  max-width: 100%;
+  left: 0;
+  right: 0;
 }
 
-free-shipping-widget[data-location="left-bottom"] {
-  bottom: 20px;
-  left: 16px;
+/* Narrow drawers/corners receive the compact treatment even on desktops. */
+@container (max-width: 480px) {
+  free-shipping-widget .fs-card { padding: 13px 14px 15px; }
+  free-shipping-widget .fs-heading { gap: 10px; margin-bottom: 12px; }
+  free-shipping-widget .fs-icon { width: 36px; height: 36px; flex-basis: 36px; font-size: 22px; }
+  free-shipping-widget .fs-message { font-size: 14px; }
+  free-shipping-widget .fs-milestones { gap: 5px; }
+  free-shipping-widget .fs-milestone-label,
+  free-shipping-widget .fs-milestone-amount { font-size: 11px; }
+  free-shipping-widget[data-bar-style="bold"] .fs-card { padding: 14px 13px 16px; }
+  free-shipping-widget[data-bar-style="bold"] .fs-heading { margin-bottom: 15px; }
+  free-shipping-widget[data-bar-style="bold"] .fs-message { font-size: 14px; }
+  free-shipping-widget[data-bar-style="bold"] .fs-progress {
+    --fs-dot-size: 40px;
+    --fs-bold-dot-border: 3px;
+    --fs-bold-inner-dot: 10px;
+    --fs-bold-check-width: 11px;
+    --fs-bold-check-height: 19px;
+    --fs-bold-check-stroke: 4px;
+    --fs-bold-image-size: 23px;
+  }
+  free-shipping-widget[data-bar-style="bold"] .fs-track { height: 12px; }
+  free-shipping-widget[data-bar-style="bold"] .fs-dot { margin-bottom: 7px; }
+  free-shipping-widget[data-bar-style="bold"] .fs-milestone-label { font-size: 12px; }
+  free-shipping-widget[data-bar-style="bold"] .fs-milestone-amount { font-size: 11px; }
 }
 
-free-shipping-widget[data-location="right-top"] {
-  top: 20px;
-  right: 16px;
+@media (max-width: 480px) {
+  free-shipping-widget .fs-card { padding: 13px 14px 15px; }
+  free-shipping-widget .fs-heading { gap: 10px; margin-bottom: 12px; }
+  free-shipping-widget .fs-icon { width: 36px; height: 36px; flex-basis: 36px; font-size: 22px; }
+  free-shipping-widget .fs-message { font-size: 14px; }
+  free-shipping-widget .fs-milestone-label,
+  free-shipping-widget .fs-milestone-amount { font-size: 11px; }
 }
 
-free-shipping-widget[data-location="right-bottom"] {
-  bottom: 20px;
-  right: 16px;
-}
-
-/* Full-screen celebration overlay */
+/* Celebration overlay and reduced-motion preferences. */
 .fs-confetti-layer {
   position: fixed;
   inset: 0;
@@ -236,254 +504,12 @@ free-shipping-widget[data-location="right-bottom"] {
   pointer-events: none;
 }
 
-/* Mobile */
-@media (max-width: 480px) {
-  free-shipping-widget .fs-card {
-    gap: 10px;
-    padding: 14px;
-  }
-
-  free-shipping-widget .fs-icon {
-    flex-basis: 40px;
-    width: 40px;
-    font-size: 30px;
-  }
-
-  free-shipping-widget .fs-icon img {
-    width: 40px;
-    height: 40px;
-  }
-
-  free-shipping-widget .fs-message {
-    font-size: 13px;
-  }
-}
-
-/* Respect reduced-motion preferences */
 @media (prefers-reduced-motion: reduce) {
-  free-shipping-widget .fs-fill {
-    transition: none;
-  }
-
-  free-shipping-widget .fs-icon img {
-    display: none;
-  }
-
-  free-shipping-widget .fs-icon:has(img)::after {
-    content: "🚚";
-  }
-
-  .fs-confetti-layer {
-    display: none !important;
-  }
-}
-
-/* FS_LAYOUT_WIDTH */
-
-/* Container layouts inside normal page content. */
-free-shipping-widget[data-layout-width="container"]:is(
-  [data-location="cart-page"],
-  [data-location="header-top"],
-  [data-location="footer-bottom"]
-) {
-  width: min(1200px, calc(100% - 32px));
-  max-width: 1200px;
-  margin-inline: auto;
-}
-
-/* Full width inside normal page content. */
-free-shipping-widget[data-layout-width="full-width"]:is(
-  [data-location="cart-page"],
-  [data-location="header-top"],
-  [data-location="footer-bottom"]
-) {
-  width: 100%;
-  max-width: none;
-  margin-inline: 0;
-}
-
-/* Full-width fixed bars. */
-free-shipping-widget[data-layout-width="full-width"]:is(
-  [data-location="left-top"],
-  [data-location="left-bottom"],
-  [data-location="right-top"],
-  [data-location="right-bottom"]
-) {
-  width: 100%;
-  max-width: none;
-  left: 0;
-  right: 0;
-}
-
-/* Drawer width stays within the drawer. */
-free-shipping-widget[data-location="cart-drawer"][data-layout-width="container"] {
-  width: auto;
-  max-width: none;
-  margin: 12px;
-}
-
-free-shipping-widget[data-location="cart-drawer"][data-layout-width="full-width"] {
-  width: 100%;
-  max-width: none;
-  margin: 0;
-}
-
-free-shipping-widget[data-layout-width="full-width"] .fs-card {
-  border-radius: 0;
-}/* Layout correction */
-free-shipping-widget {
-  min-width: 0;
-  max-width: 100%;
-}
-
-free-shipping-widget .fs-card {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  margin: 0;
-  box-sizing: border-box;
-}
-
-free-shipping-widget .fs-content {
-  position: relative;
-  flex: 1 1 0%;
-  width: auto;
-  min-width: 0;
-  max-width: 100%;
-}
-
-/* Keep the progress line inside the content */
-free-shipping-widget .fs-content .fs-track {
-  position: relative;
-  inset: auto;
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  height: 9px;
-  margin: 0;
-  overflow: hidden;
-  border-radius: 999px;
-  background: #e5e7eb;
-  z-index: auto;
-}
-
-free-shipping-widget .fs-content .fs-fill {
-  position: static;
-  display: block;
-  max-width: 100%;
-  height: 100%;
-}
-
-/* Override the milestone styles injected by JavaScript */
-free-shipping-widget .fs-content .fs-milestones {
-    position: relative;
-    inset: auto;
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    width: 100%;
-    min-width: 0;
-    gap: 8px;
-    margin: 12px 0 0;
-    padding: 0;
-    list-style: none;
-    color: inherit;
-    z-index: auto;
-    margin-top: -20px;
-}
-
-free-shipping-widget .fs-content .fs-milestones > li {
-  position: static;
-  display: flex;
-  flex: 1 1 0%;
-  min-width: 0;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-
-free-shipping-widget .fs-content .fs-dot {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 26px;
-  height: 26px;
-  margin: 0;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  background: var(--fs-background, #fff);
-  color: inherit;
-}
-
-free-shipping-widget .fs-content .fs-complete .fs-dot {
-  border-color: var(--fs-bar, #16a34a);
-  background: var(--fs-bar, #16a34a);
-  color: #fff;
-}
-
-/* Center the entire widget in Container mode */
-free-shipping-widget[data-layout-width="container"]:is(
-  [data-location="header-top"],
-  [data-location="footer-bottom"],
-  [data-location="cart-page"]
-) {
-  position: static;
-  width: calc(100% - 32px);
-  max-width: 1200px;
-  margin: 16px auto;
-  transform: none;
-}
-
-/* Full width stays within its parent */
-free-shipping-widget[data-layout-width="full-width"]:is(
-  [data-location="header-top"],
-  [data-location="footer-bottom"],
-  [data-location="cart-page"]
-) {
-  width: 100%;
-  max-width: 100%;
-  margin: 0;
-}
-
-free-shipping-widget[data-layout-width="container"] .fs-card {
-  border-radius: 12px;
-}
-
-free-shipping-widget .fs-icon {
-  flex: 0 0 48px;
-  width: 48px;
-  margin: 0;
-}
-
-@media (max-width: 480px) {
-  free-shipping-widget .fs-card {
-    align-items: flex-start;
-    gap: 10px;
-    padding: 14px 12px;
-  }
-
-  free-shipping-widget .fs-icon {
-    flex-basis: 32px;
-    width: 32px;
-    font-size: 28px;
-  }
-
-  free-shipping-widget .fs-icon img {
-    width: 32px;
-    height: 32px;
-  }
-
-  free-shipping-widget .fs-content .fs-milestones > li {
-    font-size: 10px;
-  }
-
-  free-shipping-widget .fs-message {
-    font-size: 13px;
-  }
+  free-shipping-widget .fs-fill { transition: none; }
+  free-shipping-widget .fs-custom-icon { display: none !important; }
+  free-shipping-widget .fs-custom-icon-ready > .fs-milestone-icon { display: block; }
+  free-shipping-widget[data-bar-style="bold"] .fs-dot > .fs-milestone-icon { display: none; }
+  free-shipping-widget[data-bar-style="bold"] .fs-dot.fs-custom-icon-ready::before { display: block; }
+  free-shipping-widget[data-bar-style="bold"] .fs-complete:not(.fs-error) .fs-dot::after { display: none; }
+  .fs-confetti-layer { display: none !important; }
 }

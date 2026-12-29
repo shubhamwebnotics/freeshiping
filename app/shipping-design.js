@@ -1,5 +1,38 @@
 export const CUSTOM_CSS_LIMIT = 4000;
 
+export const BAR_STYLES = [
+  { value: "icons", label: "Icon milestones", description: "Cart, truck and gift icons with compact milestone markers." },
+  { value: "bold", label: "Bold milestones", description: "Thick progress rail with large check/dot markers or custom images." },
+];
+
+export function isBarStyle(value) {
+  return BAR_STYLES.some((style) => style.value === value);
+}
+
+export const ICON_SETTINGS = [
+  { label: "Main widget icon", type: "shipping", urlKey: "iconUrl", colorKey: "iconColor" },
+  { label: "Cart icon", type: "start", urlKey: "cartIconUrl", colorKey: "cartIconColor" },
+  { label: "Shipping icon", type: "shipping", urlKey: "shippingIconUrl", colorKey: "shippingIconColor" },
+  { label: "Gift icon", type: "gift", urlKey: "giftIconUrl", colorKey: "giftIconColor" },
+];
+
+export const ICON_DEFAULTS = Object.fromEntries(ICON_SETTINGS.flatMap(({ urlKey, colorKey }) => [[urlKey, ""], [colorKey, ""]]));
+
+export function isIconUrl(value) {
+  if (value === "") return true;
+  if (typeof value !== "string" || value.length > 2048 || !/^https:\/\//i.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !!url.hostname && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+export function isIconColor(value) {
+  return value === "" || (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value));
+}
+
 const selectors = new Set([
   ".fs-card", ".fs-content", ".fs-message", ".fs-icon", ".fs-icon img",
   ".fs-track", ".fs-fill", ".fs-milestones", ".fs-milestones li",

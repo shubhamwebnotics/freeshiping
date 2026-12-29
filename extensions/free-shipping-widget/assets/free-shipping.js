@@ -17,6 +17,15 @@
     item.properties?._free_shipping_gift === "1";
 
   const cents = (value) => Math.round(Number(value) * 100);
+  const accentInk = (hex) => {
+    const color = /^#[0-9a-f]{6}$/i.test(hex) ? hex : "#16a34a";
+    const channels = color.slice(1).match(/../g).map((part) => {
+      const channel = parseInt(part, 16) / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    const luminance = channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+    return luminance > 0.179 ? "#000000" : "#ffffff";
+  };
   const delay = (ms) =>
     new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -148,6 +157,7 @@
           this.style.setProperty(property, value);
         }
       }
+      this.style.setProperty("--fs-on-accent", accentInk(this.config.barColor));
 
       document.addEventListener(
         "free-shipping:refresh",
@@ -253,20 +263,121 @@
       // The cart drawer mirror clones the styled card in place().
     }
 
+    ensureMilestoneIcon(dot, name) {
+      const paths = {
+        start: [
+          "M3 3h2l2.4 12.2a2 2 0 0 0 2 1.6h8.8a2 2 0 0 0 1.9-1.4L22 7H6",
+          "M10 21a1 1 0 1 0 0-2 1 1 0 0 0 0 2M18 21a1 1 0 1 0 0-2 1 1 0 0 0 0 2",
+        ],
+        shipping: [
+          "M3 5h12v12H3zM15 9h4l3 4v4h-7",
+          "M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4M18 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4",
+        ],
+        gift: [
+          "M3 8h18v4H3zM5 12v9h14v-9M12 8v13",
+          "M12 8H8.5A2.5 2.5 0 1 1 11 5.5L12 8Zm0 0h3.5A2.5 2.5 0 1 0 13 5.5L12 8Z",
+        ],
+      }[name];
+      if (!dot || !paths || dot.querySelector(".fs-milestone-icon")) return;
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns, "svg");
+      for (const [key, value] of Object.entries({
+        class: "fs-milestone-icon",
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": "1.8",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        "aria-hidden": "true",
+        focusable: "false",
+      })) svg.setAttribute(key, value);
+      for (const pathData of paths) {
+        const path = document.createElementNS(ns, "path");
+        path.setAttribute("d", pathData);
+        svg.append(path);
+      }
+      dot.replaceChildren(svg);
+    }
+
+    configureIcon(container, type, url, color) {
+      if (!container) return;
+      this.ensureMilestoneIcon(container, type);
+      if (typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)) {
+        container.style.setProperty("--fs-icon-color", color);
+      } else {
+        container.style.removeProperty("--fs-icon-color");
+      }
+
+      let safeUrl = "";
+      if (typeof url === "string" && url.length <= 2048 && /^https:\/\//i.test(url)) {
+        try {
+          const parsed = new URL(url);
+          if (parsed.protocol === "https:" && parsed.hostname && !parsed.username && !parsed.password) safeUrl = parsed.href;
+        } catch { /* Use the built-in icon for invalid legacy values. */ }
+      }
+      let image = container.querySelector(".fs-custom-icon");
+      if (!safeUrl) {
+        image?.remove();
+        container.classList.remove("fs-custom-icon-ready");
+        return;
+      }
+      if (!image) {
+        image = document.createElement("img");
+        image.className = "fs-custom-icon";
+        image.alt = "";
+        image.decoding = "async";
+        image.referrerPolicy = "no-referrer";
+        image.width = 48;
+        image.height = 48;
+        image.hidden = true;
+        container.append(image);
+      }
+      const setReady = (ready) => {
+        image.hidden = !ready;
+        container.classList.toggle("fs-custom-icon-ready", ready);
+        // Cart drawer mirrors are clones, so propagate the new image state.
+        if (this.started && this.observer) this.place();
+      };
+      image.onload = () => setReady(true);
+      image.onerror = () => setReady(false);
+      if (image.getAttribute("src") !== safeUrl) {
+        setReady(false);
+        image.src = safeUrl;
+      }
+      if (image.complete) setReady(image.naturalWidth > 0);
+    }
+
     setupUI() {
+      // Existing installations retain the icon style; opt into the larger
+      // milestone design through the same persisted settings as other colors.
+      this.dataset.barStyle = this.config?.barStyle === "bold" ? "bold" : "icons";
       const content =
         this.querySelector(".fs-content") || this.card;
 
-      if (!this.querySelector(".fs-milestones")) {
-        const list = document.createElement("ol");
+      // Upgrade legacy widget markup while preserving merchant settings.
+      if (!content.querySelector(".fs-heading")) {
+        const heading = document.createElement("div");
+        heading.className = "fs-heading";
+        const icon = this.querySelector(".fs-icon");
+        if (icon) heading.append(icon);
+        heading.append(this.message);
+        content.prepend(heading);
+      }
+      const icon = content.querySelector(".fs-icon");
+      const config = this.config || {};
+      this.configureIcon(icon, "shipping", config.iconUrl, config.iconColor);
 
+      let list = this.querySelector(".fs-milestones");
+      if (!list) {
+        list = document.createElement("ol");
         list.className = "fs-milestones";
         list.setAttribute("aria-label", "Reward milestones");
 
-        for (const [name, label, number] of [
-          ["start", "Add products", "1"],
-          ["shipping", "Free shipping", "2"],
-          ["gift", "Free gift", "3"],
+        for (const [name, label] of [
+          ["start", "Your cart"],
+          ["shipping", "Free shipping"],
+          ["gift", "Free gift"],
         ]) {
           const item = document.createElement("li");
           item.dataset.milestone = name;
@@ -274,16 +385,44 @@
           const dot = document.createElement("span");
           dot.className = "fs-dot";
           dot.setAttribute("aria-hidden", "true");
-          dot.textContent = number;
-
           const text = document.createElement("span");
+          text.className = "fs-milestone-label";
           text.textContent = label;
 
           item.append(dot, text);
+          item.hidden = name === "gift";
           list.append(item);
         }
-
         content.append(list);
+      }
+      list.dataset.hasGift = "false";
+
+      const milestoneIcons = {
+        start: [config.cartIconUrl, config.cartIconColor],
+        shipping: [config.shippingIconUrl, config.shippingIconColor],
+        gift: [config.giftIconUrl, config.giftIconColor],
+      };
+      for (const item of list.querySelectorAll("li")) {
+        const name = item.dataset.milestone;
+        const [url, color] = milestoneIcons[name] || [];
+        this.configureIcon(item.querySelector(".fs-dot"), name, url, color);
+        const label = item.querySelector(".fs-milestone-label") || item.querySelector("span:not(.fs-dot)");
+        if (label) {
+          label.classList.add("fs-milestone-label");
+          if (item.dataset.milestone === "start") label.textContent = "Your cart";
+        }
+        if (!item.querySelector(".fs-milestone-amount")) {
+          const amount = document.createElement("span");
+          amount.className = "fs-milestone-amount";
+          item.append(amount);
+        }
+      }
+
+      if (!content.querySelector(".fs-progress")) {
+        const progress = document.createElement("div");
+        progress.className = "fs-progress";
+        content.insertBefore(progress, this.track);
+        progress.append(this.track, list);
       }
 
       if (!this.querySelector(".fs-gift-note")) {
@@ -297,82 +436,6 @@
         content.append(note);
       }
 
-      if (!document.getElementById("fs-reward-styles")) {
-        const style = document.createElement("style");
-
-        style.id = "fs-reward-styles";
-
-        style.textContent = `
-          free-shipping-widget[hidden] {
-            display: none !important;
-          }
-
-          free-shipping-widget .fs-milestones {
-            list-style: none;
-            display: flex;
-            justify-content: space-between;
-            gap: 8px;
-            padding: 0;
-            margin: 12px 0 0;
-            font-size: 11px;
-            line-height: 1.4;
-          }
-
-          free-shipping-widget .fs-milestones li {
-            display: flex;
-            flex: 1;
-            flex-direction: column;
-            align-items: center;
-            gap: 5px;
-            text-align: center;
-          }
-
-          free-shipping-widget .fs-milestones li[hidden],
-          free-shipping-widget .fs-gift-note[hidden] {
-            display: none !important;
-          }
-
-          free-shipping-widget .fs-dot {
-            display: grid;
-            place-items: center;
-            width: 24px;
-            height: 24px;
-            border: 1px solid currentColor;
-            border-radius: 50%;
-            font-weight: 700;
-          }
-
-          free-shipping-widget .fs-complete .fs-dot {
-            background: var(--fs-bar, #16a34a);
-            color: #fff;
-            border-color: transparent;
-          }
-
-          free-shipping-widget .fs-gift-note {
-            margin: 10px 0 0;
-            font-size: 12px;
-            line-height: 1.5;
-          }
-
-          .fs-confetti-layer {
-            position: fixed;
-            inset: 0;
-            pointer-events: none;
-            overflow: hidden;
-            z-index: 2147483647;
-          }
-
-          .fs-confetti-piece {
-            position: absolute;
-            width: 9px;
-            height: 15px;
-            top: 58%;
-            left: 50%;
-          }
-        `;
-
-        document.head.append(style);
-      }
     }
 
     place() {
@@ -416,6 +479,7 @@
 
           this.mirror.style.cssText = this.style.cssText;
           this.mirror.dataset.layoutWidth = this.dataset.layoutWidth;
+          this.mirror.dataset.barStyle = this.dataset.barStyle || "icons";
 
           if (this.mirror.parentElement !== target) {
             target.prepend(this.mirror);
@@ -427,6 +491,17 @@
             this.mirror.replaceChildren(
               this.card.cloneNode(true),
             );
+
+            // Image event handlers aren't copied by cloneNode. Recover locally
+            // if a custom asset fails to load in the mirrored drawer.
+            for (const image of this.mirror.querySelectorAll(".fs-custom-icon")) {
+              const fallback = () => {
+                image.hidden = true;
+                image.parentElement?.classList.remove("fs-custom-icon-ready");
+              };
+              image.addEventListener("error", fallback);
+              if (image.complete && !image.naturalWidth) fallback();
+            }
 
             this.mirrorMarkup = markup;
           }
@@ -911,14 +986,21 @@
         message,
       );
 
-      for (const [name, complete, number] of [
-        [
-          "start",
-          cart.items.some((item) => !isGift(item)),
-          1,
-        ],
-        ["shipping", shipping, 2],
-        ["gift", freeGift, 3],
+      this.track.setAttribute(
+        "aria-label",
+        this.giftEnabled
+          ? "Progress toward free shipping and a free gift"
+          : "Progress toward free shipping",
+      );
+      const milestones = this.querySelector(".fs-milestones");
+      if (milestones) milestones.dataset.hasGift = String(this.giftEnabled);
+      const started = cart.items.some((item) => !isGift(item));
+      const nextReward = !started ? "start" : !shipping ? "shipping" : this.giftEnabled && !freeGift ? "gift" : "";
+
+      for (const [name, complete, amount] of [
+        ["start", started, shippingSubtotal],
+        ["shipping", shipping, this.minimum],
+        ["gift", freeGift, this.giftMinimum],
       ]) {
         const point = this.querySelector(
           `[data-milestone="${name}"]`,
@@ -933,22 +1015,31 @@
           "fs-complete",
           complete,
         );
+        const current = name === nextReward && !complete;
+        point.classList.toggle("fs-current", current);
+        if (current) point.setAttribute("aria-current", "step");
+        else point.removeAttribute("aria-current");
 
-        point.querySelector(".fs-dot").textContent =
-          complete ? "✓" : String(number);
+        // The milestone icon stays visible in every state; CSS adds a
+        // completion check badge without replacing the cart/truck/gift.
+        point.classList.toggle("fs-error", false);
+
+        const amountNode = point.querySelector(".fs-milestone-amount");
+        const formattedAmount = point.hidden ? "" : money(amount);
+        if (amountNode && amountNode.textContent !== formattedAmount) {
+          amountNode.textContent = formattedAmount;
+        }
 
         const label =
           name === "start"
-            ? "Products added"
+            ? "Your cart"
             : name === "shipping"
               ? "Free shipping"
               : "Free gift";
 
         point.setAttribute(
           "aria-label",
-          `${label}: ${
-            complete ? "complete" : "not complete"
-          }`,
+          `${label}${formattedAmount ? `, ${formattedAmount}` : ""}: ${complete ? "complete" : current ? "next milestone" : "not complete"}`,
         );
       }
 
@@ -1239,11 +1330,12 @@
           )) {
             point.classList.remove(
               "fs-complete",
+              "fs-current",
             );
-
-            point.querySelector(
-              ".fs-dot",
-            ).textContent = "!";
+            point.classList.add("fs-error");
+            point.removeAttribute("aria-current");
+            const amount = point.querySelector(".fs-milestone-amount");
+            if (amount) amount.textContent = "";
 
             point.setAttribute(
               "aria-label",
