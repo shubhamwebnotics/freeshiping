@@ -89,6 +89,7 @@
       }
 
       this.setupUI();
+      this.applyCustomStyles();
 
       this.started = true;
       this.hasValidCart = false;
@@ -224,6 +225,32 @@
 
         this.started = false;
       });
+    }
+
+    applyCustomStyles() {
+      if (!this.config.customCssEnabled ||
+          !Array.isArray(this.config.customStyleRules)) return;
+
+      const targets = new Set([
+        ".fs-card", ".fs-content", ".fs-message", ".fs-icon", ".fs-icon img",
+        ".fs-track", ".fs-fill", ".fs-milestones", ".fs-milestones li",
+        ".fs-dot", ".fs-gift-note",
+      ]);
+      // The server has validated and compiled these declarations. Apply them
+      // to widget elements only, rather than injecting a global stylesheet.
+      for (const rule of this.config.customStyleRules) {
+        if (!targets.has(rule?.selector) || !Array.isArray(rule.declarations)) continue;
+        for (const node of this.querySelectorAll(rule.selector)) {
+          for (const declaration of rule.declarations) {
+            if (!Array.isArray(declaration) || declaration.length !== 2) continue;
+            const [property, value] = declaration;
+            if (typeof property === "string" && typeof value === "string") {
+              node.style.setProperty(property, value);
+            }
+          }
+        }
+      }
+      // The cart drawer mirror clones the styled card in place().
     }
 
     setupUI() {

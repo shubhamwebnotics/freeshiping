@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import test from "node:test";
+import {
+  parseCustomCss, createHistory, updateHistory, undoHistory, redoHistory, sameSettings,
+} from "../app/shipping-design.js";
 
 const source = fs.readFileSync("extensions/free-shipping-widget/assets/free-shipping.js", "utf8");
 function createWidget(overrides = {}) {
@@ -15,6 +18,95 @@ function createWidget(overrides = {}) {
   });
   return new Widget();
 }
+
+test("custom CSS compiles supported widget selectors and appearance properties", () => {
+  assert.deepEqual(parseCustomCss("/* example */ .fs-card,.fs-message { color: #123456; } .fs-track { height: 12px; }"), [
+    { selector: ".fs-card", declarations: [["color", "#123456"]] },
+    { selector: ".fs-message", declarations: [["color", "#123456"]] },
+    { selector: ".fs-track", declarations: [["height", "12px"]] },
+  ]);
+  assert.deepEqual(parseCustomCss(""), []);
+  assert.equal(parseCustomCss(".fs-fill { background: linear-gradient(90deg, #fff, #000); }").length, 1);
+});
+
+test("custom CSS rejects global rules, remote resources and progress width overrides", () => {
+  for (const css of [
+    "body { color: red; }", ".fs-card, body { color: red; }",
+    "@import 'external.css';", ".fs-card { background: url(example); }",
+    ".fs-card { background: image-set('example' 1x); }",
+    ".fs-card { position: fixed; }", ".fs-card { color: red !important; }",
+    ".fs-fill { width: 100%; }", ".fs-card { padding: 12px", " ".repeat(4001),
+  ]) assert.throws(() => parseCustomCss(css), undefined, css.slice(0, 80));
+});
+
+test("custom styles stay within the widget and can be disabled", () => {
+  const widget = createWidget();
+  const styles = [];
+  const selectors = [];
+  widget.querySelectorAll = (selector) => {
+    selectors.push(selector);
+    return [{ style: { setProperty: (...args) => styles.push(args) } }];
+  };
+  const rules = parseCustomCss(".fs-card { border-radius: 8px; } .fs-track { height: 12px; }");
+  widget.config = { customCssEnabled: false, customStyleRules: rules };
+  widget.applyCustomStyles();
+  assert.equal(styles.length, 0);
+  widget.config.customCssEnabled = true;
+  widget.config.customStyleRules.push({ selector: "body", declarations: [["color", "red"]] });
+  widget.applyCustomStyles();
+  assert.deepEqual(selectors, [".fs-card", ".fs-track"]);
+  assert.deepEqual(styles, [["border-radius", "8px"], ["height", "12px"]]);
+});
+
+test("the cart drawer mirror receives the styled widget card", () => {
+  const body = {};
+  const drawer = { prepend: (node) => { node.parentElement = drawer; } };
+  const mirror = { setAttribute() {}, dataset: {}, style: {},
+    replaceChildren(card) { this.card = card; } };
+  const widget = createWidget({ document: {
+    body, querySelector: () => drawer, createElement: () => mirror,
+  } });
+  const applied = {};
+  const card = {
+    style: { setProperty: (name, value) => { applied[name] = value; } },
+    get outerHTML() { return JSON.stringify(applied); },
+    cloneNode: () => ({ style: { ...applied } }),
+  };
+  Object.assign(widget, {
+    started: true, isConnected: true, hasValidCart: true,
+    location: "cart-drawer", dataset: { layoutWidth: "container" }, style: {},
+    wrapper: { parentElement: body, contains: () => false },
+    observer: { disconnect() {}, observe() {} }, card,
+    querySelectorAll: () => [card],
+    config: { customCssEnabled: true, customStyleRules: parseCustomCss(".fs-card { padding: 12px; }") },
+  });
+  widget.applyCustomStyles();
+  widget.place();
+  assert.equal(mirror.card.style.padding, "12px");
+  assert.equal(mirror.hidden, false);
+});
+
+test("settings undo and redo restore complete changes across tabs", () => {
+  const original = { customCss: "", enabled: true, giftVariantGid: "", giftProductTitle: "" };
+  let history = createHistory(original);
+  history = updateHistory(history, { customCss: ".fs-card { color: red; }" });
+  history = updateHistory(history, { giftVariantGid: "gid:1", giftProductTitle: "Gift" });
+  const saved = history.present;
+  history = undoHistory(history);
+  assert.equal(history.present.giftVariantGid, "");
+  assert.equal(history.present.giftProductTitle, "");
+  assert.notEqual(history.present.customCss, "");
+  history = undoHistory(history);
+  assert.ok(sameSettings(history.present, original));
+  assert.equal(undoHistory(history), history);
+  history = redoHistory(redoHistory(history));
+  assert.ok(sameSettings(history.present, saved));
+  history = undoHistory(history);
+  history = updateHistory(history, { enabled: false });
+  assert.equal(history.future.length, 0);
+  assert.equal(redoHistory(history), history);
+  assert.equal(updateHistory(history, { enabled: false }), history);
+});
 const ordinary = { key: "paid", variant_id: 456, quantity: 1, original_line_price: 50000, final_line_price: 50000 };
 const promotional = { key: "gift", variant_id: 123, quantity: 1, properties: { _free_shipping_gift: "1" }, original_line_price: 5000, final_line_price: 0 };
 function scenario(items, { enabled = true, currency = "USD", paidGift = false } = {}) {

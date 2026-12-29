@@ -9,6 +9,10 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { callAdmin, checkMutation, ensureGiftValidation, findGiftValidation } from "../gift-validation.server";
 import { useEffect, useRef, useState } from "react";
+import {
+  CUSTOM_CSS_LIMIT, parseCustomCss, sameSettings,
+  createHistory, updateHistory, undoHistory, redoHistory,
+} from "../shipping-design";
 
 /* global process */
 
@@ -39,6 +43,8 @@ const defaults = {
   background: "#ffffff",
   textColor: "#172554",
   barColor: "#16a34a",
+  customCssEnabled: true,
+  customCss: "",
   displayLocation: "cart-page",
   drawerSelector: "cart-drawer",
   layoutWidth: "container",
@@ -58,6 +64,7 @@ const fieldTabs = {
   background: "design",
   textColor: "design",
   barColor: "design",
+  customCss: "design",
   displayLocation: "display",
   drawerSelector: "display",
   layoutWidth: "display",
@@ -118,6 +125,12 @@ function validate(settings) {
     if (!/^#[0-9a-f]{6}$/i.test(settings[key])) {
       return invalid(key, "Choose a valid color.");
     }
+  }
+
+  try {
+    parseCustomCss(settings.customCss);
+  } catch (error) {
+    return invalid("customCss", error.message);
   }
 
   if (
@@ -202,6 +215,8 @@ async function getSettings(admin) {
   const saved = JSON.parse(
     installation.metafield?.value || "{}",
   );
+  // Compiled rules are storefront data, not editable form state.
+  delete saved.customStyleRules;
 
   return {
     installationId: installation.id,
@@ -403,6 +418,7 @@ async function saveSettings(admin, request) {
     "background",
     "textColor",
     "barColor",
+    "customCss",
     "displayLocation",
     "layoutWidth",
     "drawerSelector",
@@ -416,6 +432,7 @@ async function saveSettings(admin, request) {
     "enabled",
     "giftEnabled",
     "celebrationEnabled",
+    "customCssEnabled",
   ]) {
     settings[key] = form.get(key) === "on";
   }
@@ -545,7 +562,10 @@ async function saveSettings(admin, request) {
       namespace: "free_shipping",
       key: "settings",
       type: "json",
-      value: JSON.stringify(settings),
+      value: JSON.stringify({
+        ...settings,
+        customStyleRules: parseCustomCss(settings.customCss),
+      }),
     },
   ];
 
@@ -683,28 +703,27 @@ export default function ShippingSettings() {
   const result = useActionData();
   const navigation = useNavigation();
 
-  const [draft, setDraft] = useState(settings);
+  const [history, setHistory] = useState(() => createHistory(settings));
+  const [savedSettings, setSavedSettings] = useState(settings);
+  const draft = history.present;
+  const dirty = !sameSettings(draft, savedSettings);
   const [activeTab, setActiveTab] = useState("general");
   const [clientError, setClientError] = useState(null);
   const [picking, setPicking] = useState(false);
-  const [dirty, setDirty] = useState(false);
 
   const formRef = useRef(null);
   const pickerRef = useRef(null);
 
   const saving = navigation.state !== "idle";
 
-  const error =
-    clientError ||
-    (!dirty && result?.error ? result : null);
+  const error = clientError;
 
   useEffect(() => {
     if (result?.success) {
-      setDraft(result.settings);
-      setDirty(false);
+      setSavedSettings(result.settings);
+      setHistory((old) => ({ ...old, present: result.settings }));
       setClientError(null);
     } else if (result?.error) {
-      setDirty(false);
       setClientError(result);
     }
   }, [result]);
@@ -716,7 +735,7 @@ export default function ShippingSettings() {
   }, [clientError]);
 
   useEffect(() => {
-    if (!clientError?.tab || activeTab !== clientError.tab) {
+    if (saving || !clientError?.tab || activeTab !== clientError.tab) {
       return;
     }
 
@@ -731,17 +750,21 @@ export default function ShippingSettings() {
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [clientError, activeTab]);
+  }, [clientError, activeTab, saving]);
 
   function change(event) {
     const { name, type, checked, value } = event.target;
 
-    setDraft((old) => ({
-      ...old,
-      [name]: type === "checkbox" ? checked : value,
-    }));
+    changeDraft({ [name]: type === "checkbox" ? checked : value });
+  }
 
-    setDirty(true);
+  function changeDraft(patch) {
+    setHistory((old) => updateHistory(old, patch));
+    setClientError(null);
+  }
+
+  function moveHistory(move) {
+    setHistory(move);
     setClientError(null);
   }
 
@@ -775,17 +798,13 @@ export default function ShippingSettings() {
         throw new Error("Choose a product variant.");
       }
 
-      setDraft((old) => ({
-        ...old,
+      changeDraft({
         giftVariantGid: variant.id,
         giftVariantId: variant.id.split("/").pop(),
         giftProductTitle:
           [variant.product?.title, variant.title === "Default Title" ? "" : variant.title]
             .filter(Boolean).join(" - ") || "Selected variant",
-      }));
-
-      setDirty(true);
-                    setClientError(null);
+      });
     } catch (error) {
       setClientError(
         invalid("giftVariantGid", error.message),
@@ -913,7 +932,7 @@ export default function ShippingSettings() {
           ))}
         </div>
 
-        <div style={{ padding: 20 }}>
+        <fieldset disabled={saving || picking} style={{ border: 0, padding: 20, margin: 0, minWidth: 0 }}>
           <Panel id="general" active={activeTab}>
             <h2>General</h2>
 
@@ -996,6 +1015,36 @@ export default function ShippingSettings() {
                 </label>
               ))}
             </div>
+            <div style={{ borderTop: "1px solid #ddd", paddingTop: 20 }}>
+              <h3>Custom style (CSS)</h3>
+              <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 14 }}>
+                <input type="checkbox" name="customCssEnabled" checked={draft.customCssEnabled} onChange={change} />
+                Enable custom CSS
+              </label>
+              <label style={fieldStyle}>
+                Custom CSS
+                <textarea
+                  name="customCss"
+                  value={draft.customCss}
+                  onChange={change}
+                  maxLength={CUSTOM_CSS_LIMIT}
+                  rows={7}
+                  spellCheck={false}
+                  placeholder={".fs-card { border-radius: 8px; padding: 12px; }\n.fs-message { font-size: 16px; }\n.fs-track { height: 12px; }"}
+                  style={{ ...inputStyle, fontFamily: "monospace", resize: "vertical", minHeight: 120 }}
+                />
+                <small>Styles apply only to the shipping widget after saving. Disable custom CSS to restore default styling without deleting your code.</small>
+                <small>{draft.customCss.length} / {CUSTOM_CSS_LIMIT} characters</small>
+              </label>
+              <details style={{ marginBottom: 12 }}>
+                <summary>Supported CSS selectors and examples</summary>
+                <p>Use appearance properties such as colors, borders, spacing, typography and shadows. Global selectors, media queries, external URLs and !important are not supported.</p>
+                <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", padding: 12, background: "#f3f4f6", borderRadius: 8 }}>
+                  {".fs-card { border-radius: 8px; padding: 12px; }\n.fs-message { font-size: 16px; }\n.fs-track { height: 12px; }\n.fs-fill { background: #f59e0b; }"}
+                </pre>
+                <small>Selectors: .fs-card, .fs-content, .fs-message, .fs-icon, .fs-icon img, .fs-track, .fs-fill, .fs-milestones, .fs-milestones li, .fs-dot, .fs-gift-note.</small>
+              </details>
+            </div>
           </Panel>
 
           <Panel id="gift" active={activeTab}>
@@ -1067,13 +1116,11 @@ export default function ShippingSettings() {
                     type="button"
                     disabled={saving}
                     onClick={() => {
-                      setDraft((old) => ({
-                        ...old,
+                      changeDraft({
                         giftVariantGid: "",
                         giftVariantId: "",
                         giftProductTitle: "",
-                      }));
-                      setDirty(true);
+                      });
                     }}
                     style={{
                       marginLeft: 12,
@@ -1157,7 +1204,7 @@ export default function ShippingSettings() {
               in the selected corner.
             </p>
           </Panel>
-        </div>
+        </fieldset>
 
         <div
           style={{
@@ -1168,6 +1215,10 @@ export default function ShippingSettings() {
             borderTop: "1px solid #ddd",
             borderRadius: "0 0 12px 12px",
             zIndex: 2,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 8,
           }}
         >
           <button
@@ -1177,6 +1228,30 @@ export default function ShippingSettings() {
           >
             {saving ? "Saving…" : "Save all settings"}
           </button>
+          {[
+            ["Undo", undoHistory, !history.past.length],
+            ["Redo", redoHistory, !history.future.length],
+          ].map(([label, move, unavailable]) => (
+            <button
+              key={label}
+              type="button"
+              disabled={saving || picking || unavailable}
+              onClick={() => moveHistory(move)}
+              style={{
+                ...buttonStyle,
+                background: "#fff",
+                color: "#172554",
+                border: "1px solid #d1d5db",
+                opacity: saving || picking || unavailable ? 0.45 : 1,
+                cursor: saving || picking || unavailable ? "not-allowed" : "pointer",
+              }}
+            >
+              {label}
+            </button>
+          ))}
+          <small role="status" style={{ color: dirty ? "#92400e" : "#64748b" }}>
+            {dirty ? "Unsaved changes" : "No unsaved changes"}
+          </small>
         </div>
       </Form>
     </main>
